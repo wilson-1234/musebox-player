@@ -1,0 +1,358 @@
+import React from 'react';
+import {
+  DndContext,
+  DragEndEvent,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import {
+  ArrowDown,
+  ArrowUp,
+  Edit3,
+  GripVertical,
+  Heart,
+  ListPlus,
+  Pause,
+  Play,
+  Trash2,
+} from 'lucide-react';
+import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, Track } from '../types/music';
+import { formatDate, formatDuration } from '../utils/formatters';
+import { TrackCover } from './TrackCover';
+
+interface SortableTrackListProps {
+  tracks: Track[];
+  currentTrackId: string | null;
+  isPlaying: boolean;
+  /** 是否開啟歌單內自訂拖曳＆上下移順序模式 */
+  allowCustomReorder?: boolean;
+  /** 若在自訂歌單檢視內，垃圾桶按鈕代表「從歌單移除」而非刪除檔案 */
+  isInsidePlaylist?: boolean;
+  onPlayTrack: (trackId: string) => void;
+  onTogglePlayPause: () => void;
+  onReorder?: (newTrackIds: string[]) => void;
+  onToggleFavorite: (track: Track) => void;
+  onAddToPlaylist: (track: Track) => void;
+  onEditTrack: (track: Track) => void;
+  onRemoveTrack: (track: Track) => void;
+  onSelectArtist?: (artist: string) => void;
+}
+
+interface RowProps {
+  track: Track;
+  index: number;
+  total: number;
+  isActive: boolean;
+  isPlaying: boolean;
+  allowCustomReorder: boolean;
+  isInsidePlaylist: boolean;
+  onPlay: () => void;
+  onMoveStep?: (delta: -1 | 1) => void;
+  onToggleFavorite: () => void;
+  onAddToPlaylist: () => void;
+  onEditTrack: () => void;
+  onRemoveTrack: () => void;
+  onSelectArtist?: (artist: string) => void;
+}
+
+const SortableTrackRow: React.FC<RowProps> = ({
+  track,
+  index,
+  total,
+  isActive,
+  isPlaying,
+  allowCustomReorder,
+  isInsidePlaylist,
+  onPlay,
+  onMoveStep,
+  onToggleFavorite,
+  onAddToPlaylist,
+  onEditTrack,
+  onRemoveTrack,
+  onSelectArtist,
+}) => {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: track.id,
+    disabled: !allowCustomReorder,
+  });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`track-row ${isActive ? 'is-active' : ''} ${isDragging ? 'is-dragging' : ''}`}
+      onDoubleClick={onPlay}
+    >
+      {/* 左側：拖曳手把（自訂歌單順序模式）或序號/播放按鈕 */}
+      <div className="track-col-leading">
+        {allowCustomReorder && (
+          <button
+            type="button"
+            className="drag-handle-btn"
+            aria-label={`拖曳調整 ${track.title} 順序`}
+            title="按住上下拖曳調整歌單順序"
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical size={17} />
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="track-index-play"
+          onClick={onPlay}
+          aria-label={isActive && isPlaying ? `暫停 ${track.title}` : `播放 ${track.title}`}
+        >
+          {isActive && isPlaying ? (
+            <Pause size={15} className="accent-icon" />
+          ) : isActive ? (
+            <Play size={15} className="accent-icon" />
+          ) : (
+            <>
+              <span className="row-num">{index + 1}</span>
+              <Play size={15} className="row-hover-play" />
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* 主資訊：封面 + 曲名 + 創作者 + 語言標籤 */}
+      <div className="track-col-main" onClick={onPlay}>
+        <TrackCover track={track} size="sm" isPlaying={isActive && isPlaying} />
+        <div className="track-main-text">
+          <div className="track-title-wrap">
+            <span className="track-name" title={track.title}>
+              {track.title}
+            </span>
+            <span className={`lang-badge ${LANGUAGE_BADGE_COLORS[track.language]}`}>
+              {LANGUAGE_LABELS[track.language]}
+            </span>
+          </div>
+          <div className="track-sub-line">
+            <button
+              type="button"
+              className="artist-inline-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectArtist?.(track.artist);
+              }}
+              title={`篩選創作者：${track.artist}`}
+            >
+              {track.artist}
+            </button>
+            <span className="meta-dot">·</span>
+            <span className="track-album-inline" title={track.album}>
+              {track.album}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 檔案建立/修改日期（寬容器自動顯示） */}
+      <div className="track-col-date" title={`檔案日期：${formatDate(track.fileDate)}`}>
+        {formatDate(track.fileDate)}
+      </div>
+
+      {/* 歌曲長度 */}
+      <div className="track-col-duration">{formatDuration(track.duration)}</div>
+
+      {/* 操作按鈕群 */}
+      <div className="track-col-actions">
+        {allowCustomReorder && onMoveStep && (
+          <div className="reorder-step-btns">
+            <button
+              type="button"
+              className="icon-btn icon-btn--sm"
+              disabled={index === 0}
+              onClick={() => onMoveStep(-1)}
+              aria-label="上移一首"
+              title="上移一首"
+            >
+              <ArrowUp size={15} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn--sm"
+              disabled={index === total - 1}
+              onClick={() => onMoveStep(1)}
+              aria-label="下移一首"
+              title="下移一首"
+            >
+              <ArrowDown size={15} />
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className={`icon-btn icon-btn--sm fav-btn ${track.isFavorite ? 'is-active' : ''}`}
+          onClick={onToggleFavorite}
+          aria-label={track.isFavorite ? '取消最愛' : '加入最愛'}
+          title={track.isFavorite ? '取消最愛' : '加入最愛'}
+        >
+          <Heart size={16} fill={track.isFavorite ? 'currentColor' : 'none'} />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn icon-btn--sm"
+          onClick={onAddToPlaylist}
+          aria-label="加入歌單"
+          title="加入自訂歌單"
+        >
+          <ListPlus size={16} />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn icon-btn--sm"
+          onClick={onEditTrack}
+          aria-label="編輯創作者與語言分類"
+          title="編輯歌名／創作者／語言分類"
+        >
+          <Edit3 size={15} />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn icon-btn--sm danger-hover"
+          onClick={onRemoveTrack}
+          aria-label={isInsidePlaylist ? '從此歌單移除' : '從曲庫刪除此歌'}
+          title={isInsidePlaylist ? '從此歌單移除' : '從曲庫刪除此歌'}
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const SortableTrackList: React.FC<SortableTrackListProps> = ({
+  tracks,
+  currentTrackId,
+  isPlaying,
+  allowCustomReorder = false,
+  isInsidePlaylist = false,
+  onPlayTrack,
+  onTogglePlayPause,
+  onReorder,
+  onToggleFavorite,
+  onAddToPlaylist,
+  onEditTrack,
+  onRemoveTrack,
+  onSelectArtist,
+}) => {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 120, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id || !onReorder) return;
+    const oldIndex = tracks.findIndex((t) => t.id === active.id);
+    const newIndex = tracks.findIndex((t) => t.id === over.id);
+    if (oldIndex < 0 || newIndex < 0) return;
+
+    const reordered = arrayMove(
+      tracks.map((t) => t.id),
+      oldIndex,
+      newIndex
+    );
+    onReorder(reordered);
+  };
+
+  const handleMoveStep = (index: number, delta: -1 | 1) => {
+    if (!onReorder) return;
+    const targetIndex = index + delta;
+    if (targetIndex < 0 || targetIndex >= tracks.length) return;
+    const reordered = arrayMove(
+      tracks.map((t) => t.id),
+      index,
+      targetIndex
+    );
+    onReorder(reordered);
+  };
+
+  return (
+    <div className="track-list-container">
+      <div className="track-list-header">
+        <div className="track-col-leading">#</div>
+        <div className="track-col-main">歌曲名稱 / 創作者 / 語言</div>
+        <div className="track-col-date">檔案日期</div>
+        <div className="track-col-duration">長度</div>
+        <div className="track-col-actions">操作</div>
+      </div>
+
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={handleDragEnd}
+      >
+        <SortableContext
+          items={tracks.map((t) => t.id)}
+          strategy={verticalListSortingStrategy}
+        >
+          <div className="track-list-body">
+            {tracks.map((track, idx) => {
+              const isActive = track.id === currentTrackId;
+              return (
+                <SortableTrackRow
+                  key={track.id}
+                  track={track}
+                  index={idx}
+                  total={tracks.length}
+                  isActive={isActive}
+                  isPlaying={isPlaying}
+                  allowCustomReorder={allowCustomReorder}
+                  isInsidePlaylist={isInsidePlaylist}
+                  onPlay={() => {
+                    if (isActive) {
+                      onTogglePlayPause();
+                    } else {
+                      onPlayTrack(track.id);
+                    }
+                  }}
+                  onMoveStep={
+                    allowCustomReorder ? (delta) => handleMoveStep(idx, delta) : undefined
+                  }
+                  onToggleFavorite={() => onToggleFavorite(track)}
+                  onAddToPlaylist={() => onAddToPlaylist(track)}
+                  onEditTrack={() => onEditTrack(track)}
+                  onRemoveTrack={() => onRemoveTrack(track)}
+                  onSelectArtist={onSelectArtist}
+                />
+              );
+            })}
+          </div>
+        </SortableContext>
+      </DndContext>
+    </div>
+  );
+};

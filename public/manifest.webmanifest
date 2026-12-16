@@ -1,0 +1,19 @@
+{
+  "name": "MuseBox 個人專屬音樂播放器",
+  "short_name": "MuseBox",
+  "description": "支援 Windows 與 Android 的本機與跨平台個人音樂播放器",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
