@@ -1,4 +1,4 @@
-const CACHE_NAME = 'musebox-shell-v2';
+const CACHE_NAME = 'musebox-shell-v3';
 
 function getAppShellUrls() {
   const scope = self.registration.scope;
@@ -6,6 +6,8 @@ function getAppShellUrls() {
     scope,
     new URL('index.html', scope).href,
     new URL('icon.svg', scope).href,
+    new URL('icon-192.png', scope).href,
+    new URL('icon-512.png', scope).href,
     new URL('manifest.webmanifest', scope).href,
   ];
 }

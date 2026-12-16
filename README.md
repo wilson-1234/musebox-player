@@ -1,5 +1,7 @@
 # MuseBox — 個人專屬跨平台音樂播放器 (Windows & Android)
 
+### 🌐 [👉 點此開啟線上版 MuseBox 音樂播放器（電腦／Android 手機安裝入口）](https://wilson-1234.github.io/musebox-player/)
+
 支援 **Windows 電腦**與 **Android 手機**的本機優先（Local-First）個人音樂播放器，並於底層架構預留未來升級「個人主機串流同步（方案 A）」的擴充介面。
 
 ## 核心功能
