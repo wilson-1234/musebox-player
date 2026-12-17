@@ -70,4 +70,7 @@ export interface IMusicRepository {
   exportBackupJson(): Promise<string>;
 
   importBackupJson(jsonText: string): Promise<{ playlistsImported: number; tracksUpdated: number }>;
+
+  /** 掃描現有曲庫並合併重複曲目，同時無損遷移自訂歌單內的曲目參照 */
+  deduplicateExistingLibrary?(): Promise<{ removedCount: number; playlistsUpdated: number }>;
 }

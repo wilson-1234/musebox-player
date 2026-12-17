@@ -9,6 +9,10 @@ import {
   parseAudioHeaderEnrichment,
   withTimeout,
 } from '../utils/audioParser';
+import {
+  getAllDedupeKeysForFileName,
+  hasDuplicateCopySuffix,
+} from '../utils/dedupe';
 import { LazyZipTrackEntry } from '../utils/zipExtractor';
 import { IMusicRepository, ImportResult, TrackEditablePatch } from './IMusicRepository';
 
@@ -47,15 +51,19 @@ interface MuseBoxDB extends DBSchema {
 const DB_NAME = 'musebox-local-db';
 const DB_VERSION = 3;
 
-/** 單次匯入若小於 25 首且總容量小於 180MB，才將二進位音檔複製進 IndexedDB；超大曲庫（如 1800 首 / 17GB）一律走免複製直讀！ */
 const MAX_PERSIST_BLOB_COUNT = 25;
 const MAX_PERSIST_BLOB_BYTES = 180 * 1024 * 1024;
+
+/** 讓乾淨原檔名排在 yt1s 前綴或 " (1)" 複本檔之前，優先保留乾淨主檔 */
+function compareCleanFileNamePriority(nameA: string, nameB: string): number {
+  const score = (n: string) =>
+    (hasDuplicateCopySuffix(n) ? 2 : 0) + (/^(?:yt1s|y2mate|ytmp3)/i.test(n) ? 1 : 0);
+  return score(nameA) - score(nameB);
+}
 
 export class LocalMusicRepository implements IMusicRepository {
   public readonly mode = 'local' as const;
   private dbPromise: Promise<IDBPDatabase<MuseBoxDB>> | null = null;
-
-  /** 記憶體內免複製音檔快取（供單次選取上千個 File 或掛載數 GB .zip 壓縮包時零拷貝即時播放） */
   private sessionBlobLoaders = new Map<string, () => Promise<Blob>>();
 
   private getDb(): Promise<IDBPDatabase<MuseBoxDB>> {
@@ -92,17 +100,58 @@ export class LocalMusicRepository implements IMusicRepository {
     return db.getAll('tracks');
   }
 
+  /** 建立現有曲庫的三層防重複指紋索引表（涵蓋 ID、純檔名與去除 (1)/下載前綴後的標準化歌名指紋） */
+  private buildDedupeMap(existingTracks: Track[]): Map<string, Track> {
+    const index = new Map<string, Track>();
+    for (const track of existingTracks) {
+      index.set(track.id, track);
+      for (const key of getAllDedupeKeysForFileName(track.fileName)) {
+        if (!index.has(key)) {
+          index.set(key, track);
+        }
+      }
+    }
+    return index;
+  }
+
+  private findExistingDuplicate(
+    dedupeMap: Map<string, Track>,
+    candidateId: string,
+    fileName: string
+  ): Track | undefined {
+    const byId = dedupeMap.get(candidateId);
+    if (byId) return byId;
+    for (const key of getAllDedupeKeysForFileName(fileName)) {
+      const hit = dedupeMap.get(key);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
+  private registerTrackInDedupeMap(dedupeMap: Map<string, Track>, track: Track): void {
+    dedupeMap.set(track.id, track);
+    for (const key of getAllDedupeKeysForFileName(track.fileName)) {
+      if (!dedupeMap.has(key)) {
+        dedupeMap.set(key, track);
+      }
+    }
+  }
+
   /**
-   * 【千首歌秒速匯入核心】直接將資料夾內所有音檔的 FileSystemFileHandle 批次寫入 IndexedDB（每 120 首合併為單一 Transaction）
-   * 1,819 首歌曲（17.7 GB）只需約 1 秒完成匯入，硬碟額外佔用 0 MB！
+   * 【千首歌秒速匯入 ＋ 三層防重複 ＋ 0-byte 壞檔自動修復】
    */
   async importFastHandles(
     entries: FastHandleEntry[],
     rootDirHandle?: FileSystemDirectoryHandle,
     onProgress?: (processed: number, total: number) => void
   ): Promise<ImportResult> {
-    const total = entries.length;
-    if (total === 0) return { added: [], skipped: 0, failed: 0 };
+    if (entries.length === 0) return { added: [], skipped: 0, failed: 0 };
+
+    // 排序讓乾淨檔名優先於 " (1)" 複本受檢
+    const sortedEntries = [...entries].sort((a, b) =>
+      compareCleanFileNamePriority(a.name, b.name)
+    );
+    const total = sortedEntries.length;
 
     const db = await this.getDb();
     if (rootDirHandle) {
@@ -113,43 +162,106 @@ export class LocalMusicRepository implements IMusicRepository {
       );
     }
 
-    const existingTrackIds = new Set(await db.getAllKeys('tracks'));
+    const existingTracks = await db.getAll('tracks');
+    const dedupeMap = this.buildDedupeMap(existingTracks);
+    const acceptedHandles = new Map<string, FileSystemFileHandle>();
+
     const added: Track[] = [];
     let skipped = 0;
     let failed = 0;
 
     const CHUNK_SIZE = 120;
     for (let start = 0; start < total; start += CHUNK_SIZE) {
-      const chunk = entries.slice(start, start + CHUNK_SIZE);
-      try {
-        const tx = db.transaction(['tracks', 'audioHandles'], 'readwrite');
-        const trackStore = tx.objectStore('tracks');
-        const handleStore = tx.objectStore('audioHandles');
+      const chunk = sortedEntries.slice(start, start + CHUNK_SIZE);
 
-        for (const item of chunk) {
-          const id = buildHandleTrackId(item.relativePath);
+      // 先於交易外檢查少數發生指紋碰撞的檔案是否為「0-byte 損毀原檔 vs 正常 (1) 複本檔」
+      const toInsert: { track: Track; handle: FileSystemFileHandle }[] = [];
+      const toRebindHandle: { id: string; handle: FileSystemFileHandle; updatedTrack?: Track }[] =
+        [];
+
+      for (const item of chunk) {
+        const candidateId = buildHandleTrackId(item.relativePath);
+        const dup = this.findExistingDuplicate(dedupeMap, candidateId, item.name);
+
+        if (dup) {
+          // 若檔名不同（例如 "跳樓機.mp3" 與 "跳樓機 (1).mp3" 碰撞），花 ~5ms 檢查原檔是否為 0-byte 空檔！
+          let replaceWithHealthyCopy = false;
+          if (dup.fileName.toLowerCase() !== item.name.toLowerCase()) {
+            try {
+              const prevHandle =
+                acceptedHandles.get(dup.id) || (await db.get('audioHandles', dup.id))?.handle;
+              if (prevHandle) {
+                const prevFile = await withTimeout(prevHandle.getFile(), 800, null);
+                if (prevFile && prevFile.size < 1024) {
+                  const newFile = await withTimeout(item.handle.getFile(), 800, null);
+                  if (newFile && newFile.size >= 1024) {
+                    replaceWithHealthyCopy = true;
+                    const healed: Track = {
+                      ...dup,
+                      fileName: item.name,
+                      fileSize: newFile.size,
+                      fileDate: newFile.lastModified || dup.fileDate,
+                    };
+                    this.registerTrackInDedupeMap(dedupeMap, healed);
+                    acceptedHandles.set(dup.id, item.handle);
+                    toRebindHandle.push({
+                      id: dup.id,
+                      handle: item.handle,
+                      updatedTrack: healed,
+                    });
+                  }
+                }
+              }
+            } catch {
+              // ignore stat check failure
+            }
+          }
+
+          if (!replaceWithHealthyCopy) {
+            // 若是同檔名跨管道／搬移資料夾重綁定，更新該曲目的有效控制代碼；若是多餘的 (1) 複本則直接略過！
+            if (dup.fileName.toLowerCase() === item.name.toLowerCase()) {
+              acceptedHandles.set(dup.id, item.handle);
+              toRebindHandle.push({ id: dup.id, handle: item.handle });
+            }
+          }
+          skipped++;
+        } else {
           const folderParts = item.relativePath.split('/');
           const albumHint =
             folderParts.length > 1 ? folderParts[folderParts.length - 2] : undefined;
 
-          if (existingTrackIds.has(id)) {
-            void handleStore.put({ id, handle: item.handle });
-            skipped++;
-          } else {
-            const track = buildTrackFromNameInstant({
-              id,
-              fileName: item.name,
-              albumHint,
-            });
-            void trackStore.put(track);
-            void handleStore.put({ id, handle: item.handle });
-            existingTrackIds.add(id);
-            added.push(track);
-          }
+          const track = buildTrackFromNameInstant({
+            id: candidateId,
+            fileName: item.name,
+            albumHint,
+          });
+          this.registerTrackInDedupeMap(dedupeMap, track);
+          acceptedHandles.set(track.id, item.handle);
+          toInsert.push({ track, handle: item.handle });
+          added.push(track);
         }
-        await tx.done;
+      }
+
+      try {
+        if (toInsert.length > 0 || toRebindHandle.length > 0) {
+          const tx = db.transaction(['tracks', 'audioHandles'], 'readwrite');
+          const trackStore = tx.objectStore('tracks');
+          const handleStore = tx.objectStore('audioHandles');
+
+          for (const ins of toInsert) {
+            void trackStore.put(ins.track);
+            void handleStore.put({ id: ins.track.id, handle: ins.handle });
+          }
+          for (const reb of toRebindHandle) {
+            void handleStore.put({ id: reb.id, handle: reb.handle });
+            if (reb.updatedTrack) {
+              void trackStore.put(reb.updatedTrack);
+            }
+          }
+          await tx.done;
+        }
       } catch {
-        failed += chunk.length;
+        failed += toInsert.length;
       }
 
       onProgress?.(Math.min(total, start + chunk.length), total);
@@ -160,15 +272,17 @@ export class LocalMusicRepository implements IMusicRepository {
   }
 
   /**
-   * 【一般 File 陣列匯入（支援 webkitdirectory 1,800 首或手機多選）】
-   * - 大量檔案（> 25 首或 > 180MB）：零拷貝掛載於記憶體 sessionBlobLoaders，並批次寫入曲庫與歌單索引，1 秒完成不卡第 46 首！
-   * - 少量檔案（<= 25 首）：一併持久化保存音檔 Blob 至 IndexedDB。
+   * 【一般 File 陣列匯入 ＋ 自動剔除 0-byte 壞檔 ＋ 三層跨管道防重複】
    */
   async importFiles(
     files: File[],
     onProgress?: (processed: number, total: number) => void
   ): Promise<ImportResult> {
-    const audioFiles = files.filter(isSupportedAudioFile);
+    // 直接過濾非音檔與 < 512 bytes 的 0-byte 損毀空檔！
+    const audioFiles = files
+      .filter((f) => isSupportedAudioFile(f) && f.size >= 512)
+      .sort((a, b) => compareCleanFileNamePriority(a.name, b.name));
+
     const total = audioFiles.length;
     if (total === 0) return { added: [], skipped: 0, failed: 0 };
 
@@ -177,13 +291,14 @@ export class LocalMusicRepository implements IMusicRepository {
       total <= MAX_PERSIST_BLOB_COUNT && totalBytes <= MAX_PERSIST_BLOB_BYTES;
 
     const db = await this.getDb();
-    const existingTrackIds = new Set(await db.getAllKeys('tracks'));
+    const existingTracks = await db.getAll('tracks');
+    const dedupeMap = this.buildDedupeMap(existingTracks);
+
     const added: Track[] = [];
     let skipped = 0;
     let failed = 0;
 
     if (!shouldPersistBlobs) {
-      // 超大批次模式（例如一次選取幾百或 1800 首歌）：完全不複製數十 GB ArrayBuffer 進 IndexedDB！
       const CHUNK_SIZE = 150;
       for (let start = 0; start < total; start += CHUNK_SIZE) {
         const chunk = audioFiles.slice(start, start + CHUNK_SIZE);
@@ -192,27 +307,32 @@ export class LocalMusicRepository implements IMusicRepository {
           const trackStore = tx.objectStore('tracks');
 
           for (const file of chunk) {
-            const id = buildLocalTrackId(file);
-            this.sessionBlobLoaders.set(id, async () => file);
+            const candidateId = buildLocalTrackId(file);
+            const dup = this.findExistingDuplicate(dedupeMap, candidateId, file.name);
 
-            const relPath =
-              (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
-            const relParts = relPath.split('/').filter(Boolean);
-            const albumHint = relParts.length > 1 ? relParts[relParts.length - 2] : undefined;
-
-            if (existingTrackIds.has(id)) {
+            if (dup) {
+              // 綁定當次執行階段音訊來源至既有曲目，避免跨管道重連後無法播放
+              if (!this.sessionBlobLoaders.has(dup.id)) {
+                this.sessionBlobLoaders.set(dup.id, async () => file);
+              }
               skipped++;
             } else {
+              const relPath =
+                (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+              const relParts = relPath.split('/').filter(Boolean);
+              const albumHint = relParts.length > 1 ? relParts[relParts.length - 2] : undefined;
+
               const track = buildTrackFromNameInstant({
-                id,
+                id: candidateId,
                 fileName: file.name,
                 albumHint,
                 fileSize: file.size,
                 fileDate: file.lastModified || Date.now(),
                 mimeType: file.type,
               });
+              this.sessionBlobLoaders.set(track.id, async () => file);
+              this.registerTrackInDedupeMap(dedupeMap, track);
               void trackStore.put(track);
-              existingTrackIds.add(id);
               added.push(track);
             }
           }
@@ -228,24 +348,27 @@ export class LocalMusicRepository implements IMusicRepository {
       return { added, skipped, failed };
     }
 
-    // 少量檔案模式（<= 25 首）：讀取檔頭標籤並將音檔持久化存入 IndexedDB
+    // 少量檔案持久化模式
     for (let i = 0; i < total; i++) {
       const file = audioFiles[i];
       try {
-        const id = buildLocalTrackId(file);
-        this.sessionBlobLoaders.set(id, async () => file);
+        const candidateId = buildLocalTrackId(file);
+        const dup = this.findExistingDuplicate(dedupeMap, candidateId, file.name);
 
         const buffer = await withTimeout(file.arrayBuffer(), 6000, null);
         const safeBlob = buffer
           ? new Blob([buffer], { type: file.type || 'audio/mpeg' })
           : file;
 
-        if (existingTrackIds.has(id)) {
-          await withTimeout(db.put('audioBlobs', { id, blob: safeBlob }), 5000, '');
+        if (dup) {
+          this.sessionBlobLoaders.set(dup.id, async () => safeBlob);
+          if (dup.fileName.toLowerCase() === file.name.toLowerCase()) {
+            await withTimeout(db.put('audioBlobs', { id: dup.id, blob: safeBlob }), 5000, '');
+          }
           skipped++;
         } else {
           const baseTrack = buildTrackFromNameInstant({
-            id,
+            id: candidateId,
             fileName: file.name,
             fileSize: file.size,
             fileDate: file.lastModified || Date.now(),
@@ -262,12 +385,14 @@ export class LocalMusicRepository implements IMusicRepository {
             coverDataUrl: enriched.coverDataUrl,
           };
 
+          this.sessionBlobLoaders.set(finalTrack.id, async () => safeBlob);
+          this.registerTrackInDedupeMap(dedupeMap, finalTrack);
+
           const tx = db.transaction(['tracks', 'audioBlobs'], 'readwrite');
           await tx.objectStore('tracks').put(finalTrack);
-          await tx.objectStore('audioBlobs').put({ id, blob: safeBlob });
+          await tx.objectStore('audioBlobs').put({ id: finalTrack.id, blob: safeBlob });
           await tx.done;
 
-          existingTrackIds.add(id);
           added.push(finalTrack);
         }
       } catch {
@@ -282,53 +407,63 @@ export class LocalMusicRepository implements IMusicRepository {
   }
 
   /**
-   * 【大型 .zip 音樂包秒速掛載】不預先解壓整包 GB 級檔案，點擊播放時才即時切片解壓單曲！
+   * 【大型 .zip 音樂包秒速掛載 ＋ 三層防重複】
    */
   async importLazyZipEntries(
     entries: LazyZipTrackEntry[],
     zipLastModified: number,
     onProgress?: (processed: number, total: number) => void
   ): Promise<ImportResult> {
-    const total = entries.length;
+    const validEntries = entries
+      .filter((e) => e.uncompressedSize >= 512)
+      .sort((a, b) => compareCleanFileNamePriority(a.baseName, b.baseName));
+
+    const total = validEntries.length;
     if (total === 0) return { added: [], skipped: 0, failed: 0 };
 
-    const totalBytes = entries.reduce((acc, e) => acc + e.uncompressedSize, 0);
+    const totalBytes = validEntries.reduce((acc, e) => acc + e.uncompressedSize, 0);
     const shouldPersistBlobs =
       total <= MAX_PERSIST_BLOB_COUNT && totalBytes <= MAX_PERSIST_BLOB_BYTES;
 
     const db = await this.getDb();
-    const existingTrackIds = new Set(await db.getAllKeys('tracks'));
+    const existingTracks = await db.getAll('tracks');
+    const dedupeMap = this.buildDedupeMap(existingTracks);
+
     const added: Track[] = [];
     let skipped = 0;
     let failed = 0;
 
     const CHUNK_SIZE = 150;
     for (let start = 0; start < total; start += CHUNK_SIZE) {
-      const chunk = entries.slice(start, start + CHUNK_SIZE);
+      const chunk = validEntries.slice(start, start + CHUNK_SIZE);
       try {
         const tx = db.transaction(['tracks'], 'readwrite');
         const trackStore = tx.objectStore('tracks');
 
         for (const entry of chunk) {
-          const id = buildLocalTrackId({
+          const candidateId = buildLocalTrackId({
             name: entry.baseName,
             size: entry.uncompressedSize,
           });
-          this.sessionBlobLoaders.set(id, entry.loadBlob);
+          const dup = this.findExistingDuplicate(dedupeMap, candidateId, entry.baseName);
 
-          if (existingTrackIds.has(id)) {
+          if (dup) {
+            if (!this.sessionBlobLoaders.has(dup.id)) {
+              this.sessionBlobLoaders.set(dup.id, entry.loadBlob);
+            }
             skipped++;
           } else {
             const track = buildTrackFromNameInstant({
-              id,
+              id: candidateId,
               fileName: entry.baseName,
               albumHint: entry.folderHint || undefined,
               fileSize: entry.uncompressedSize,
               fileDate: zipLastModified,
               mimeType: entry.mimeType,
             });
+            this.sessionBlobLoaders.set(track.id, entry.loadBlob);
+            this.registerTrackInDedupeMap(dedupeMap, track);
             void trackStore.put(track);
-            existingTrackIds.add(id);
             added.push(track);
           }
         }
@@ -341,16 +476,13 @@ export class LocalMusicRepository implements IMusicRepository {
       await new Promise((r) => window.setTimeout(r, 0));
     }
 
-    // 若是小型 ZIP（<= 25 首），順便將解壓後的音檔存入 IndexedDB 供重開機免重選播放
     if (shouldPersistBlobs) {
-      for (const entry of entries) {
+      for (const track of added) {
+        const loader = this.sessionBlobLoaders.get(track.id);
+        if (!loader) continue;
         try {
-          const id = buildLocalTrackId({
-            name: entry.baseName,
-            size: entry.uncompressedSize,
-          });
-          const blob = await entry.loadBlob();
-          await db.put('audioBlobs', { id, blob });
+          const blob = await loader();
+          await db.put('audioBlobs', { id: track.id, blob });
         } catch {
           // ignore
         }
@@ -361,10 +493,145 @@ export class LocalMusicRepository implements IMusicRepository {
   }
 
   /**
-   * 播放單曲時取得音訊 URL，並順手補齊該曲的真實檔案日期與內嵌封面（Lazy On-Demand Enrichment）
+   * 【一鍵掃描並合併現有曲庫重複歌曲】
+   * - 自動保留最健康且乾淨的一首（合併最愛與播放次數）
+   * - 自動更新所有自訂歌單內的曲目 ID 並消除歌單內重複項，歌單順序完全不遺失！
    */
+  async deduplicateExistingLibrary(): Promise<{
+    removedCount: number;
+    playlistsUpdated: number;
+  }> {
+    const db = await this.getDb();
+    const allTracks = await db.getAll('tracks');
+    if (allTracks.length <= 1) {
+      return { removedCount: 0, playlistsUpdated: 0 };
+    }
+
+    // 乾淨檔名與已標記最愛、播放次數高者優先保留
+    const sorted = [...allTracks].sort((a, b) => {
+      if (a.isFavorite !== b.isFavorite) return a.isFavorite ? -1 : 1;
+      const prio = compareCleanFileNamePriority(a.fileName, b.fileName);
+      if (prio !== 0) return prio;
+      return b.playCount - a.playCount;
+    });
+
+    const keyToKeeper = new Map<string, Track>();
+    const idRedirectMap = new Map<string, string>();
+    const tracksToDelete: Track[] = [];
+    const keepersToUpdate = new Map<string, Track>();
+
+    for (const track of sorted) {
+      const keys = getAllDedupeKeysForFileName(track.fileName);
+      let matchedKeeper: Track | undefined;
+      for (const k of keys) {
+        const found = keyToKeeper.get(k);
+        if (found) {
+          matchedKeeper = found;
+          break;
+        }
+      }
+
+      if (!matchedKeeper) {
+        for (const k of keys) {
+          keyToKeeper.set(k, track);
+        }
+      } else {
+        // 檢查 matchedKeeper 是否不幸指向 0-byte 壞檔，若是則將有效控制代碼轉移給 keeper
+        try {
+          const keeperHandle = (await db.get('audioHandles', matchedKeeper.id))?.handle;
+          const dupHandle = (await db.get('audioHandles', track.id))?.handle;
+          if (keeperHandle && dupHandle) {
+            const kf = await withTimeout(keeperHandle.getFile(), 600, null);
+            if (kf && kf.size < 1024) {
+              const df = await withTimeout(dupHandle.getFile(), 600, null);
+              if (df && df.size >= 1024) {
+                await db.put('audioHandles', { id: matchedKeeper.id, handle: dupHandle });
+              }
+            }
+          }
+        } catch {
+          // ignore
+        }
+
+        const mergedKeeper: Track = {
+          ...(keepersToUpdate.get(matchedKeeper.id) || matchedKeeper),
+          isFavorite:
+            (keepersToUpdate.get(matchedKeeper.id)?.isFavorite ?? matchedKeeper.isFavorite) ||
+            track.isFavorite,
+          playCount:
+            (keepersToUpdate.get(matchedKeeper.id)?.playCount ?? matchedKeeper.playCount) +
+            track.playCount,
+          duration: matchedKeeper.duration || track.duration,
+          coverDataUrl: matchedKeeper.coverDataUrl || track.coverDataUrl,
+        };
+        keepersToUpdate.set(matchedKeeper.id, mergedKeeper);
+        idRedirectMap.set(track.id, matchedKeeper.id);
+        tracksToDelete.push(track);
+      }
+    }
+
+    if (tracksToDelete.length === 0) {
+      return { removedCount: 0, playlistsUpdated: 0 };
+    }
+
+    const playlists = await db.getAll('playlists');
+    let playlistsUpdated = 0;
+
+    const tx = db.transaction(
+      ['tracks', 'audioBlobs', 'audioHandles', 'playlists'],
+      'readwrite'
+    );
+    const trackStore = tx.objectStore('tracks');
+    const blobStore = tx.objectStore('audioBlobs');
+    const handleStore = tx.objectStore('audioHandles');
+    const plStore = tx.objectStore('playlists');
+
+    for (const updatedKeeper of keepersToUpdate.values()) {
+      void trackStore.put(updatedKeeper);
+    }
+
+    for (const dup of tracksToDelete) {
+      this.sessionBlobLoaders.delete(dup.id);
+      void trackStore.delete(dup.id);
+      void blobStore.delete(dup.id);
+      void handleStore.delete(dup.id);
+    }
+
+    for (const pl of playlists) {
+      let changed = false;
+      const seenInPlaylist = new Set<string>();
+      const nextTrackIds: string[] = [];
+
+      for (const rawId of pl.trackIds) {
+        const mappedId = idRedirectMap.get(rawId) ?? rawId;
+        if (mappedId !== rawId) changed = true;
+        if (!seenInPlaylist.has(mappedId)) {
+          seenInPlaylist.add(mappedId);
+          nextTrackIds.push(mappedId);
+        } else {
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        playlistsUpdated++;
+        void plStore.put({
+          ...pl,
+          trackIds: nextTrackIds,
+          updatedAt: Date.now(),
+        });
+      }
+    }
+
+    await tx.done;
+
+    return {
+      removedCount: tracksToDelete.length,
+      playlistsUpdated,
+    };
+  }
+
   async getTrackAudioUrl(trackId: string): Promise<string | null> {
-    // 1. 優先檢查當次執行階段已掛載的零拷貝 File / ZIP 切片
     const sessionLoader = this.sessionBlobLoaders.get(trackId);
     if (sessionLoader) {
       try {
@@ -377,7 +644,6 @@ export class LocalMusicRepository implements IMusicRepository {
 
     const db = await this.getDb();
 
-    // 2. 檢查持久化儲存的 FileSystemFileHandle（電腦與支援資料夾授權之 Android Chrome）
     const handleRecord = await db.get('audioHandles', trackId);
     if (handleRecord?.handle) {
       try {
@@ -389,7 +655,6 @@ export class LocalMusicRepository implements IMusicRepository {
         if (typeof h.queryPermission === 'function') {
           let perm = await h.queryPermission({ mode: 'read' });
           if (perm !== 'granted') {
-            // 先嘗試對根目錄控制代碼一次性申請授權（點一次即可解鎖全部 1800 首歌！）
             const rootDir = await db.get('dirHandles', 'primary_music_dir');
             const dirWithPerm = rootDir?.handle as
               | (FileSystemDirectoryHandle & {
@@ -406,7 +671,6 @@ export class LocalMusicRepository implements IMusicRepository {
           }
           if (perm === 'granted') {
             const file = await h.getFile();
-            // 背景更新真實檔案修改日期與大小
             void this.lazyUpdateTrackFromFile(trackId, file);
             return URL.createObjectURL(file);
           }
@@ -420,7 +684,6 @@ export class LocalMusicRepository implements IMusicRepository {
       }
     }
 
-    // 3. 讀取持久化保存於 IndexedDB 的 Blob
     const record = await db.get('audioBlobs', trackId);
     if (!record?.blob) return null;
     return URL.createObjectURL(record.blob);
@@ -446,7 +709,7 @@ export class LocalMusicRepository implements IMusicRepository {
       };
       await db.put('tracks', updated);
     } catch {
-      // ignore background enrichment failure
+      // ignore
     }
   }
 

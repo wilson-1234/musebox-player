@@ -1,8 +1,12 @@
 import { SongLanguage } from '../types/music';
 
+const DOWNLOADER_PREFIX_PATTERN =
+  /^(?:yt1s\.com|y2mate\.com|ytmp3\.cc|savefrom\.net|loader\.to|snapinsta\.app|ssstik\.io)\s*[-_]\s*/i;
+
 const NOISE_SUFFIX_PATTERNS = [
   /_(?:64|96|128|160|192|256|320)k$/gi,
-  /\s*[\(\[（【](?:youtube|official\s*(?:music\s*)?(?:video|audio|mv|lyric\s*video)|mv|hd|hq|4k|lyrics?|動態歌詞\s*lyrics?|動態歌詞|歌詞版|歌词版|完整版|高音質|無劇情版|audio|\d{3,4}p|\d{2,3}kbps)[\)\]）】]\s*/gi,
+  /\s+[\(\（](?:[1-9]|[12]\d)[\)\）]$/g,
+  /\s*[\(\[（【](?:youtube|official\s*(?:music\s*)?(?:video|audio|mv|lyric\s*video)|mv|hd|hq|4k|lyrics?|動態歌詞\s*lyrics?|動態歌詞|歌詞版|歌词版|完整版|高音質|無劇情版|pinyin\s*lyrics?|audio|\d{3,4}p|\d{2,3}kbps)[\)\]）】]\s*/gi,
 ];
 
 const INSTRUMENTAL_PATTERNS =
@@ -46,7 +50,10 @@ export function extractSmartArtistAndTitle(
   tagArtist?: string
 ): { title: string; artist: string } {
   const rawBase = fileName.replace(/\.[^/.]+$/, '').trim();
-  let cleanedBase = rawBase.replace(/^\d{1,3}\s*[\.\-_]\s*/, '').trim();
+  let cleanedBase = rawBase
+    .replace(DOWNLOADER_PREFIX_PATTERN, '')
+    .replace(/^\d{1,3}\s*[\.\-_]\s*/, '')
+    .trim();
 
   for (const regex of NOISE_SUFFIX_PATTERNS) {
     cleanedBase = cleanedBase.replace(regex, ' ').trim();

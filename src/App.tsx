@@ -384,6 +384,19 @@ export const App: React.FC = () => {
     }
   }, [announceImportSummary, reloadData, showToast]);
 
+  const handleDeduplicateLibrary = useCallback(async () => {
+    const res = await repository.deduplicateExistingLibrary();
+    await reloadData();
+    if (res.removedCount > 0) {
+      showToast(
+        `已完成智慧去重：合併移除 ${res.removedCount} 首重複歌曲` +
+          (res.playlistsUpdated > 0 ? `，並同步更新 ${res.playlistsUpdated} 個自訂歌單` : '')
+      );
+    } else {
+      showToast('曲庫非常乾淨，沒有發現重複歌曲！');
+    }
+  }, [reloadData, showToast]);
+
   const handleLoadDemoTracks = useCallback(async () => {
     const demoFiles = createDemoAudioFiles();
     await handleImportFilesOrZips(demoFiles);
@@ -1113,6 +1126,18 @@ export const App: React.FC = () => {
                 </button>
               </div>
 
+              {activeTab.kind === 'all' && tracks.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => void handleDeduplicateLibrary()}
+                  title="掃描並合併重複匯入的歌曲（保留 Remix/Live 與自訂歌單順序）"
+                >
+                  <Sparkles size={15} />
+                  <span>清理重複</span>
+                </button>
+              )}
+
               {activeTab.kind === 'playlist' && sortField !== 'custom' && (
                 <button
                   type="button"
@@ -1348,6 +1373,7 @@ export const App: React.FC = () => {
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
         onForceRefreshApp={handleForceRefreshApp}
+        onDeduplicateLibrary={handleDeduplicateLibrary}
         onClearAll={async () => {
           await repository.clearAllLocalData();
           await reloadData();

@@ -10,13 +10,14 @@ import {
   HardDrive,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { LANGUAGE_LABELS, Playlist, SongLanguage, Track } from '../types/music';
 import { ModalDialog } from './ModalDialog';
 
-export const APP_VERSION = 'v1.4';
+export const APP_VERSION = 'v1.5';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
@@ -426,6 +427,7 @@ interface StorageSettingsModalProps {
   onImportBackup: (file: File) => Promise<void>;
   onClearAll: () => Promise<void>;
   onForceRefreshApp: () => Promise<void>;
+  onDeduplicateLibrary: () => Promise<void>;
 }
 
 export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
@@ -437,6 +439,7 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
   onImportBackup,
   onClearAll,
   onForceRefreshApp,
+  onDeduplicateLibrary,
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -482,6 +485,19 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
                 }}
               />
             </label>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={trackCount <= 1}
+              onClick={async () => {
+                await onDeduplicateLibrary();
+                onClose();
+              }}
+              title="自動合併同名或 (1) 重複下載曲目，並保留所有自訂歌單順序"
+            >
+              <Sparkles size={15} />
+              掃描並合併重複歌曲
+            </button>
             <button
               type="button"
               className="btn btn-secondary"
