@@ -5,13 +5,19 @@ import {
   ArrowLeft,
   ArrowUpAZ,
   CheckCircle2,
+  CheckSquare,
+  Clock,
   Download,
   Edit3,
   Files,
+  Flame,
+  Folder,
   FolderOpen,
   Globe,
   Heart,
+  ListEnd,
   ListMusic,
+  ListPlus,
   Music2,
   Play,
   Plus,
@@ -22,7 +28,10 @@ import {
   Sparkles,
   Trash2,
   User,
+  X,
 } from 'lucide-react';
+import { EqualizerModal } from './components/EqualizerModal';
+import { LyricsModal } from './components/LyricsModal';
 import {
   APP_VERSION,
   AddToPlaylistModal,
@@ -32,11 +41,17 @@ import {
   TrackEditModal,
 } from './components/Modals';
 import { PlayerBar } from './components/PlayerBar';
-import { ArtistCategoryGrid, LanguageCategoryGrid } from './components/SmartCategoryGrid';
+import { QueueModal } from './components/QueueModal';
+import {
+  ArtistCategoryGrid,
+  FolderCategoryGrid,
+  LanguageCategoryGrid,
+} from './components/SmartCategoryGrid';
 import { SortableTrackList } from './components/SortableTrackList';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
-import { ImportResult } from './repositories/IMusicRepository';
+import { IMusicRepository, ImportResult } from './repositories/IMusicRepository';
 import { LocalMusicRepository } from './repositories/LocalMusicRepository';
+import { RemoteStreamRepository } from './repositories/RemoteStreamRepository';
 import {
   LANGUAGE_LABELS,
   NavigationTab,
@@ -44,6 +59,8 @@ import {
   SongLanguage,
   SortField,
   SortOrder,
+  StorageSourceType,
+  ThemeMode,
   Track,
 } from './types/music';
 import {
@@ -67,9 +84,20 @@ const BATCH_INPUT_ID = 'musebox-batch-file-input';
 const AUDIO_INPUT_ID = 'musebox-audio-file-input';
 const ZIP_INPUT_ID = 'musebox-zip-file-input';
 
-const repository = new LocalMusicRepository();
+const localRepository = new LocalMusicRepository();
 
 export const App: React.FC = () => {
+  const [storageMode, setStorageMode] = useState<StorageSourceType>('local');
+  const [remoteServerUrl, setRemoteServerUrl] = useState<string>(
+    () => localStorage.getItem('musebox_remote_url') || ''
+  );
+  const [repository, setRepository] = useState<IMusicRepository>(localRepository);
+
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem('musebox_theme');
+    return saved === 'amoled' || saved === 'light' || saved === 'midnight' ? saved : 'midnight';
+  });
+
   const [tracks, setTracks] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -79,6 +107,11 @@ export const App: React.FC = () => {
   const [sortField, setSortField] = useState<SortField>('addedAt');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
 
+  // Samsung Music 風格批次多選狀態
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectedTrackIds, setSelectedTrackIds] = useState<Set<string>>(new Set());
+  const [bulkAddTrackIds, setBulkAddTrackIds] = useState<string[]>([]);
+
   const [importProgress, setImportProgress] = useState<{
     done: number;
     total: number;
@@ -87,12 +120,16 @@ export const App: React.FC = () => {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isDragOverWindow, setIsDragOverWindow] = useState(false);
 
+  // 彈窗狀態
   const [bulkImportModalOpen, setBulkImportModalOpen] = useState(false);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [renamingPlaylist, setRenamingPlaylist] = useState<Playlist | null>(null);
   const [addingTrackToPlaylist, setAddingTrackToPlaylist] = useState<Track | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [equalizerOpen, setEqualizerOpen] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
 
   const [dateSyncProgress, setDateSyncProgress] = useState<{
     done: number;
@@ -105,29 +142,36 @@ export const App: React.FC = () => {
 
   const hasNativeDirPicker = useMemo(() => supportsNativeDirectoryPicker(), []);
 
+  // 套用主題至根節點
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', themeMode);
+    localStorage.setItem('musebox_theme', themeMode);
+  }, [themeMode]);
+
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
   }, []);
 
   useEffect(() => {
     if (!toastMsg) return;
-    const t = window.setTimeout(() => setToastMsg(null), 4800);
+    const t = window.setTimeout(() => setToastMsg(null), 4500);
     return () => window.clearTimeout(t);
   }, [toastMsg]);
 
-  const reloadData = useCallback(async () => {
-    await repository.init();
+  const reloadData = useCallback(async (repoToUse: IMusicRepository = repository) => {
+    await repoToUse.init();
     const [loadedTracks, loadedPlaylists] = await Promise.all([
-      repository.getAllTracks(),
-      repository.getAllPlaylists(),
+      repoToUse.getAllTracks(),
+      repoToUse.getAllPlaylists(),
     ]);
     setTracks(loadedTracks);
     setPlaylists(loadedPlaylists);
     setIsLoading(false);
-  }, []);
+  }, [repository]);
 
   const triggerRealFileDateSync = useCallback(
     async (requestPermission: boolean) => {
+      if (!repository.syncRealFileDates) return;
       try {
         const res = await repository.syncRealFileDates(
           (done, total) => setDateSyncProgress({ done, total }),
@@ -145,16 +189,17 @@ export const App: React.FC = () => {
         setDateSyncProgress(null);
       }
     },
-    [showToast]
+    [repository, showToast]
   );
 
   useEffect(() => {
     void (async () => {
-      await reloadData();
-      // 啟動後自動靜默同步尚未更新真實檔案日期的曲目
-      void triggerRealFileDateSync(false);
+      await reloadData(repository);
+      if (repository.mode === 'local') {
+        void triggerRealFileDateSync(false);
+      }
     })();
-  }, [reloadData, triggerRealFileDateSync]);
+  }, [reloadData, repository, triggerRealFileDateSync]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -165,34 +210,70 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
-  const handleTrackPlayed = useCallback(async (trackId: string) => {
-    setTracks((prev) =>
-      prev.map((t) =>
-        t.id === trackId
-          ? { ...t, playCount: t.playCount + 1, lastPlayedAt: Date.now() }
-          : t
-      )
-    );
-    const existing = (await repository.getAllTracks()).find((t) => t.id === trackId);
-    if (existing) {
-      await repository.updateTrackMetadata(trackId, {
-        playCount: existing.playCount + 1,
-        lastPlayedAt: Date.now(),
-      });
-    }
-  }, []);
+  // 切換方案 B (本機) 與方案 A (遠端 Python 主機串流)
+  const handleSwitchToLocalMode = useCallback(async () => {
+    setStorageMode('local');
+    setRepository(localRepository);
+    await reloadData(localRepository);
+    showToast('已切換回方案 B：純本機檔案儲存模式');
+  }, [reloadData, showToast]);
 
-  const handleDurationResolved = useCallback(async (trackId: string, durationSec: number) => {
-    setTracks((prev) =>
-      prev.map((t) => (t.id === trackId ? { ...t, duration: durationSec } : t))
-    );
-    await repository.updateTrackMetadata(trackId, { duration: durationSec });
-  }, []);
+  const handleConnectRemoteServer = useCallback(
+    async (url: string) => {
+      try {
+        const remote = new RemoteStreamRepository(url);
+        await remote.init();
+        localStorage.setItem('musebox_remote_url', url);
+        setRemoteServerUrl(url);
+        setStorageMode('remote');
+        setRepository(remote);
+        await reloadData(remote);
+        showToast(`已連線至方案 A 個人音樂主機：${url}`);
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? `無法連線主機：${err.message}`
+            : '無法連線至個人音樂主機，請確認 server/main.py 已啟動'
+        );
+      }
+    },
+    [reloadData, showToast]
+  );
+
+  const handleTrackPlayed = useCallback(
+    async (trackId: string) => {
+      setTracks((prev) =>
+        prev.map((t) =>
+          t.id === trackId
+            ? { ...t, playCount: t.playCount + 1, lastPlayedAt: Date.now() }
+            : t
+        )
+      );
+      const existing = (await repository.getAllTracks()).find((t) => t.id === trackId);
+      if (existing) {
+        await repository.updateTrackMetadata(trackId, {
+          playCount: existing.playCount + 1,
+          lastPlayedAt: Date.now(),
+        });
+      }
+    },
+    [repository]
+  );
+
+  const handleDurationResolved = useCallback(
+    async (trackId: string, durationSec: number) => {
+      setTracks((prev) =>
+        prev.map((t) => (t.id === trackId ? { ...t, duration: durationSec } : t))
+      );
+      await repository.updateTrackMetadata(trackId, { duration: durationSec });
+    },
+    [repository]
+  );
 
   const handleTrackSourceMissing = useCallback(
     (track: Track | undefined) => {
       showToast(
-        `需要重新授權讀取音檔「${track?.title || ''}」：請點右上角「＋ 匯入音樂」重新連結一次資料夾或壓縮包（歌單與排序皆不會遺失！）`
+        `需要重新授權讀取音檔「${track?.title || ''}」：請點右上角「＋ 匯入音樂」重新連結一次資料夾（歌單與排序皆已保留）`
       );
       setBulkImportModalOpen(true);
     },
@@ -206,6 +287,10 @@ export const App: React.FC = () => {
     [showToast]
   );
 
+  const handleSleepTimerTriggered = useCallback(() => {
+    showToast('🌙 睡眠定時時間到，已自動暫停播放，晚安！');
+  }, [showToast]);
+
   const player = useAudioPlayer({
     repository,
     allTracks: tracks,
@@ -213,8 +298,10 @@ export const App: React.FC = () => {
     onDurationResolved: (id, dur) => void handleDurationResolved(id, dur),
     onTrackSourceMissing: handleTrackSourceMissing,
     onPlaybackError: handlePlaybackError,
+    onSleepTimerTriggered: handleSleepTimerTriggered,
   });
 
+  // 電腦端擴充快捷鍵：A 加入歌單、L 動態歌詞、Q 待播佇列
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -227,9 +314,17 @@ export const App: React.FC = () => {
       ) {
         return;
       }
-      if (e.code === 'KeyA' && !e.ctrlKey && !e.metaKey && !e.altKey && player.currentTrack) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.code === 'KeyA' && player.currentTrack) {
         e.preventDefault();
         setAddingTrackToPlaylist(player.currentTrack);
+      } else if (e.code === 'KeyL' && player.currentTrack) {
+        e.preventDefault();
+        setLyricsOpen((prev) => !prev);
+      } else if (e.code === 'KeyQ') {
+        e.preventDefault();
+        setQueueOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -239,9 +334,14 @@ export const App: React.FC = () => {
   const switchTab = useCallback(
     (nextTab: NavigationTab) => {
       setActiveTab(nextTab);
+      setIsSelectionMode(false);
+      setSelectedTrackIds(new Set());
       if (nextTab.kind === 'playlist') {
         setSortField('custom');
         setSortOrder('asc');
+      } else if (nextTab.kind === 'mostPlayed') {
+        setSortField('playCount');
+        setSortOrder('desc');
       } else if (sortField === 'custom') {
         setSortField('title');
         setSortOrder('asc');
@@ -271,7 +371,6 @@ export const App: React.FC = () => {
     [showToast]
   );
 
-  // 統一處理一般音檔與 .zip 音樂包匯入（超過 25 首自動採零拷貝秒速掛載，絕不卡在 46 首！）
   const handleImportFilesOrZips = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return;
@@ -286,6 +385,7 @@ export const App: React.FC = () => {
 
       try {
         for (const zf of zipFiles) {
+          if (!repository.importLazyZipEntries) continue;
           setImportProgress({
             done: 0,
             total: 1,
@@ -355,11 +455,11 @@ export const App: React.FC = () => {
         setImportProgress(null);
       }
     },
-    [announceImportSummary, reloadData, showToast]
+    [announceImportSummary, reloadData, repository, showToast]
   );
 
-  // 極速資料夾綁定（支援 Windows 與 Android Chrome 132+，1,800 首歌 1～2 秒完成！）
   const handlePickNativeDirectory = useCallback(async () => {
+    if (!repository.importFastHandles) return;
     try {
       setImportProgress({
         done: 0,
@@ -403,22 +503,21 @@ export const App: React.FC = () => {
 
       await reloadData();
       announceImportSummary(res);
-      // 匯入完成後立即於背景補齊所有曲目的真實檔案修改日期 (file.lastModified)
       void triggerRealFileDateSync(false);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
       showToast(
-        '無法直接存取此系統保護根目錄（如 Android 根目錄 Download），請點進裡面的子資料夾（如 music）再按「使用這個資料夾」！'
+        '無法直接存取此系統保護根目錄（如 Android 根目錄 Download），請點進裡面的子資料夾（如 我的音樂）再按「使用這個資料夾」！'
       );
     } finally {
       setImportProgress(null);
     }
-  }, [announceImportSummary, reloadData, showToast]);
+  }, [announceImportSummary, reloadData, repository, showToast, triggerRealFileDateSync]);
 
   const handlePickNativeFiles = useCallback(async () => {
-    if (!supportsNativeFilePicker()) return;
+    if (!supportsNativeFilePicker() || !repository.importFastHandles) return;
     try {
       const entries = await pickAudioHandlesFast();
       if (!entries || entries.length === 0) return;
@@ -438,7 +537,6 @@ export const App: React.FC = () => {
       });
       await reloadData();
       announceImportSummary(res);
-      // 匯入完成後立即於背景補齊所有曲目的真實檔案修改日期 (file.lastModified)
       void triggerRealFileDateSync(false);
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
@@ -447,9 +545,10 @@ export const App: React.FC = () => {
     } finally {
       setImportProgress(null);
     }
-  }, [announceImportSummary, reloadData, showToast]);
+  }, [announceImportSummary, reloadData, repository, showToast, triggerRealFileDateSync]);
 
   const handleDeduplicateLibrary = useCallback(async () => {
+    if (!repository.deduplicateExistingLibrary) return;
     const res = await repository.deduplicateExistingLibrary();
     await reloadData();
     if (res.removedCount > 0) {
@@ -460,7 +559,7 @@ export const App: React.FC = () => {
     } else {
       showToast('曲庫非常乾淨，沒有發現重複歌曲！');
     }
-  }, [reloadData, showToast]);
+  }, [reloadData, repository, showToast]);
 
   const handleLoadDemoTracks = useCallback(async () => {
     const demoFiles = createDemoAudioFiles();
@@ -496,6 +595,19 @@ export const App: React.FC = () => {
         return tracks;
       case 'favorites':
         return tracks.filter((t) => t.isFavorite);
+      case 'recent':
+        return tracks
+          .filter((t) => Boolean(t.lastPlayedAt))
+          .sort((a, b) => (b.lastPlayedAt || 0) - (a.lastPlayedAt || 0));
+      case 'mostPlayed':
+        return tracks
+          .filter((t) => t.playCount > 0)
+          .sort((a, b) => b.playCount - a.playCount);
+      case 'folders':
+        if (!activeTab.selectedFolder) return tracks;
+        return tracks.filter(
+          (t) => (t.album?.trim() || '本機資料夾') === activeTab.selectedFolder
+        );
       case 'artists':
         if (!activeTab.selectedArtist) return tracks;
         return tracks.filter((t) =>
@@ -515,8 +627,11 @@ export const App: React.FC = () => {
 
   const displayedTracks = useMemo(() => {
     const filtered = filterTracksByQuery(baseViewTracks, searchQuery);
+    if (activeTab.kind === 'recent') {
+      return filtered;
+    }
     return sortTracks(filtered, sortField, sortOrder);
-  }, [baseViewTracks, searchQuery, sortField, sortOrder]);
+  }, [activeTab.kind, baseViewTracks, searchQuery, sortField, sortOrder]);
 
   const canCustomReorder =
     activeTab.kind === 'playlist' &&
@@ -537,7 +652,7 @@ export const App: React.FC = () => {
       await repository.savePlaylist(updated);
       player.syncQueueOrder(newTrackIds);
     },
-    [activePlaylist, player]
+    [activePlaylist, player, repository]
   );
 
   const handleApplyCurrentSortToPlaylist = useCallback(async () => {
@@ -551,13 +666,27 @@ export const App: React.FC = () => {
     showToast('已將目前排序儲存為歌單的自訂順序');
   }, [activePlaylist, displayedTracks, handleReorderPlaylistTracks, showToast]);
 
-  const handleToggleFavorite = useCallback(async (track: Track) => {
-    const nextVal = !track.isFavorite;
-    setTracks((prev) =>
-      prev.map((t) => (t.id === track.id ? { ...t, isFavorite: nextVal } : t))
-    );
-    await repository.updateTrackMetadata(track.id, { isFavorite: nextVal });
-  }, []);
+  const handleToggleFavorite = useCallback(
+    async (track: Track) => {
+      const nextVal = !track.isFavorite;
+      setTracks((prev) =>
+        prev.map((t) => (t.id === track.id ? { ...t, isFavorite: nextVal } : t))
+      );
+      await repository.updateTrackMetadata(track.id, { isFavorite: nextVal });
+    },
+    [repository]
+  );
+
+  const handleSaveLyrics = useCallback(
+    async (trackId: string, lyricsText: string) => {
+      const updated = await repository.updateTrackMetadata(trackId, { lyrics: lyricsText });
+      if (updated) {
+        setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
+        showToast('已儲存動態歌詞');
+      }
+    },
+    [repository, showToast]
+  );
 
   const handleSaveTrackEdit = useCallback(
     async (
@@ -574,7 +703,7 @@ export const App: React.FC = () => {
         showToast('已更新歌曲資訊與分類標籤');
       }
     },
-    [showToast]
+    [repository, showToast]
   );
 
   const handleCreateOrRenamePlaylist = useCallback(
@@ -605,7 +734,7 @@ export const App: React.FC = () => {
         showToast(`已建立自訂歌單「${name}」`);
       }
     },
-    [renamingPlaylist, showToast, switchTab]
+    [renamingPlaylist, repository, showToast, switchTab]
   );
 
   const handleDeletePlaylist = useCallback(
@@ -617,7 +746,7 @@ export const App: React.FC = () => {
       }
       showToast(`已刪除歌單「${pl.name}」`);
     },
-    [activeTab, showToast, switchTab]
+    [activeTab, repository, showToast, switchTab]
   );
 
   const handleToggleTrackInPlaylist = useCallback(
@@ -636,24 +765,65 @@ export const App: React.FC = () => {
       setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)));
       showToast(exists ? `已從「${target.name}」移除` : `已加入歌單「${target.name}」`);
     },
-    [playlists, showToast]
+    [playlists, repository, showToast]
+  );
+
+  const handleAddBulkTracksToPlaylist = useCallback(
+    async (playlistId: string, trackIds: string[]) => {
+      const target = playlists.find((p) => p.id === playlistId);
+      if (!target || trackIds.length === 0) return;
+      const existingSet = new Set(target.trackIds);
+      const newlyAdded = trackIds.filter((id) => !existingSet.has(id));
+      if (newlyAdded.length === 0) {
+        showToast(`所選歌曲皆已在「${target.name}」中`);
+        return;
+      }
+      const updated: Playlist = {
+        ...target,
+        trackIds: [...target.trackIds, ...newlyAdded],
+        updatedAt: Date.now(),
+      };
+      await repository.savePlaylist(updated);
+      setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)));
+      setIsSelectionMode(false);
+      setSelectedTrackIds(new Set());
+      showToast(`已批次加入 ${newlyAdded.length} 首歌曲至「${target.name}」`);
+    },
+    [playlists, repository, showToast]
   );
 
   const handleQuickCreatePlaylistAndAdd = useCallback(
-    async (name: string, trackId: string) => {
+    async (name: string, trackIds: string[]) => {
+      const uniqueIds = Array.from(new Set(trackIds));
       const created: Playlist = {
         id: `pl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         name,
-        trackIds: [trackId],
+        trackIds: uniqueIds,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
       await repository.savePlaylist(created);
       setPlaylists((prev) => [...prev, created]);
-      showToast(`已建立歌單「${name}」並加入歌曲`);
+      setIsSelectionMode(false);
+      setSelectedTrackIds(new Set());
+      showToast(`已建立歌單「${name}」並加入 ${uniqueIds.length} 首歌曲`);
     },
-    [showToast]
+    [repository, showToast]
   );
+
+  const handleBulkFavoriteSelected = useCallback(async () => {
+    const ids = Array.from(selectedTrackIds);
+    if (ids.length === 0) return;
+    setTracks((prev) =>
+      prev.map((t) => (selectedTrackIds.has(t.id) ? { ...t, isFavorite: true } : t))
+    );
+    await Promise.all(
+      ids.map((id) => repository.updateTrackMetadata(id, { isFavorite: true }))
+    );
+    setIsSelectionMode(false);
+    setSelectedTrackIds(new Set());
+    showToast(`已將 ${ids.length} 首歌曲批次加入「我的最愛」`);
+  }, [repository, selectedTrackIds, showToast]);
 
   const handleRemoveOrDeleteTrack = useCallback(
     async (track: Track) => {
@@ -662,10 +832,10 @@ export const App: React.FC = () => {
       } else {
         await repository.deleteTrack(track.id);
         await reloadData();
-        showToast(`已從本機曲庫移除「${track.title}」`);
+        showToast(`已從曲庫移除「${track.title}」`);
       }
     },
-    [activePlaylist, activeTab.kind, handleToggleTrackInPlaylist, reloadData, showToast]
+    [activePlaylist, activeTab.kind, handleToggleTrackInPlaylist, reloadData, repository, showToast]
   );
 
   const handleExportBackup = useCallback(async () => {
@@ -678,7 +848,7 @@ export const App: React.FC = () => {
     a.click();
     URL.revokeObjectURL(url);
     showToast('已匯出歌單與智慧分類設定備份');
-  }, [showToast]);
+  }, [repository, showToast]);
 
   const handleImportBackup = useCallback(
     async (file: File) => {
@@ -693,17 +863,42 @@ export const App: React.FC = () => {
         showToast('備份檔案格式不正確，無法匯入');
       }
     },
-    [reloadData, showToast]
+    [reloadData, repository, showToast]
   );
 
   const viewHeaderInfo = useMemo(() => {
     switch (activeTab.kind) {
       case 'all':
-        return { title: '全部本機音樂', subtitle: `共 ${tracks.length} 首歌曲` };
+        return {
+          title: storageMode === 'remote' ? '雲端個人主機曲庫 (方案 A)' : '全部本機音樂',
+          subtitle: `共 ${tracks.length} 首歌曲`,
+        };
       case 'favorites':
         return {
           title: '我的最愛歌曲',
           subtitle: `共 ${baseViewTracks.length} 首收藏曲目`,
+        };
+      case 'recent':
+        return {
+          title: '最近播放紀錄',
+          subtitle: `依最後播放時間排序 · ${baseViewTracks.length} 首歌曲`,
+        };
+      case 'mostPlayed':
+        return {
+          title: '最常播放排行榜',
+          subtitle: `依你的個人聆聽次數排序 · ${baseViewTracks.length} 首歌曲`,
+        };
+      case 'folders':
+        if (activeTab.selectedFolder) {
+          return {
+            title: activeTab.selectedFolder,
+            subtitle: `資料夾檢視 · ${baseViewTracks.length} 首歌曲`,
+            backAction: () => setActiveTab({ kind: 'folders' }),
+          };
+        }
+        return {
+          title: '依資料夾瀏覽',
+          subtitle: '仿照 Samsung Music，依原始資料夾快速切換音樂清單',
         };
       case 'artists':
         if (activeTab.selectedArtist) {
@@ -737,15 +932,19 @@ export const App: React.FC = () => {
             `自訂順序歌單 · ${baseViewTracks.length} 首歌曲（按住手把拖曳或點「⋮」調整順序）`,
         };
     }
-  }, [activePlaylist, activeTab, baseViewTracks.length, tracks.length]);
+  }, [activePlaylist, activeTab, baseViewTracks.length, storageMode, tracks.length]);
 
   const isShowingCategoryCards =
     (activeTab.kind === 'artists' && !activeTab.selectedArtist) ||
-    (activeTab.kind === 'languages' && !activeTab.selectedLanguage);
+    (activeTab.kind === 'languages' && !activeTab.selectedLanguage) ||
+    (activeTab.kind === 'folders' && !activeTab.selectedFolder);
 
   const unsyncedDateCount = useMemo(
-    () => tracks.filter((t) => !t.fileDateSynced || t.fileDate <= 0).length,
-    [tracks]
+    () =>
+      storageMode === 'local'
+        ? tracks.filter((t) => !t.fileDateSynced || t.fileDate <= 0).length
+        : 0,
+    [storageMode, tracks]
   );
 
   const onFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -802,7 +1001,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* 螢幕外原生檔案輸入元件（搭配 <label htmlFor> 確保手機與電腦 100% 觸發） */}
+      {/* 原生檔案輸入元件 */}
       <input
         id={WEBKIT_FOLDER_INPUT_ID}
         type="file"
@@ -811,7 +1010,6 @@ export const App: React.FC = () => {
         {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
         onChange={(e) => void onFileInputChange(e)}
       />
-
       <input
         id={AUDIO_INPUT_ID}
         type="file"
@@ -820,7 +1018,6 @@ export const App: React.FC = () => {
         className="sr-only-file-input"
         onChange={(e) => void onFileInputChange(e)}
       />
-
       <input
         id={BATCH_INPUT_ID}
         type="file"
@@ -828,7 +1025,6 @@ export const App: React.FC = () => {
         className="sr-only-file-input"
         onChange={(e) => void onFileInputChange(e)}
       />
-
       <input
         id={ZIP_INPUT_ID}
         type="file"
@@ -837,7 +1033,7 @@ export const App: React.FC = () => {
         onChange={(e) => void onFileInputChange(e)}
       />
 
-      {/* 左側導覽側邊欄 (Windows 桌面版常駐) */}
+      {/* 左側導覽側邊欄 (Windows 桌面版) */}
       <aside className="app-sidebar" aria-label="主選單與自訂歌單">
         <div className="brand-header">
           <div className="brand-logo">
@@ -847,7 +1043,9 @@ export const App: React.FC = () => {
             <div className="brand-name">
               MuseBox <span className="version-tag">{APP_VERSION}</span>
             </div>
-            <div className="brand-tag">個人本機離線音樂播放器</div>
+            <div className="brand-tag">
+              {storageMode === 'remote' ? '方案 A・雲端主機串流' : '個人專屬離線音樂播放器'}
+            </div>
           </div>
         </div>
 
@@ -873,9 +1071,27 @@ export const App: React.FC = () => {
             <span className="nav-count">{tracks.filter((t) => t.isFavorite).length}</span>
           </button>
 
+          <button
+            type="button"
+            className={`nav-item ${activeTab.kind === 'recent' ? 'is-active' : ''}`}
+            onClick={() => switchTab({ kind: 'recent' })}
+          >
+            <Clock size={18} />
+            <span>最近播放</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeTab.kind === 'mostPlayed' ? 'is-active' : ''}`}
+            onClick={() => switchTab({ kind: 'mostPlayed' })}
+          >
+            <Flame size={18} />
+            <span>最常播放</span>
+          </button>
+
           <div className="nav-section-label">
             <Sparkles size={13} />
-            智慧分類
+            智慧分類與資料夾
           </div>
           <button
             type="button"
@@ -893,6 +1109,15 @@ export const App: React.FC = () => {
           >
             <Globe size={18} />
             <span>依語言分類</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeTab.kind === 'folders' ? 'is-active' : ''}`}
+            onClick={() => switchTab({ kind: 'folders' })}
+          >
+            <Folder size={18} />
+            <span>依資料夾瀏覽</span>
           </button>
 
           <div className="nav-section-header">
@@ -955,7 +1180,7 @@ export const App: React.FC = () => {
             onClick={() => setSettingsOpen(true)}
           >
             <Settings size={16} />
-            設定與版本 ({APP_VERSION})
+            主題、串流與設定 ({APP_VERSION})
           </button>
         </div>
       </aside>
@@ -975,32 +1200,36 @@ export const App: React.FC = () => {
           </div>
 
           <div className="import-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-compact-mobile"
-              onClick={() => setBulkImportModalOpen(true)}
-            >
-              <Plus size={17} />
-              <span>匯入音樂</span>
-            </button>
+            {storageMode === 'local' && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-compact-mobile"
+                  onClick={() => setBulkImportModalOpen(true)}
+                >
+                  <Plus size={17} />
+                  <span>匯入音樂</span>
+                </button>
 
-            {hasNativeDirPicker && (
-              <button
-                type="button"
-                className="btn btn-secondary desktop-only"
-                onClick={() => void handlePickNativeDirectory()}
-                title="千首歌曲 1 秒免複製匯入"
-              >
-                <FolderOpen size={17} />
-                <span>綁定資料夾</span>
-              </button>
+                {hasNativeDirPicker && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary desktop-only"
+                    onClick={() => void handlePickNativeDirectory()}
+                    title="千首歌曲 1 秒免複製匯入"
+                  >
+                    <FolderOpen size={17} />
+                    <span>綁定資料夾</span>
+                  </button>
+                )}
+              </>
             )}
 
             <button
               type="button"
               className="icon-btn mobile-only"
               onClick={() => setSettingsOpen(true)}
-              aria-label="儲存模式與版本設定"
+              aria-label="主題與系統設定"
               title={`MuseBox ${APP_VERSION}`}
             >
               <Settings size={19} />
@@ -1008,6 +1237,7 @@ export const App: React.FC = () => {
           </div>
         </header>
 
+        {/* Android 手機快捷分類條 */}
         <div className="mobile-playlist-strip mobile-only">
           <span className="version-tag mobile-ver-pill">{APP_VERSION}</span>
           <button
@@ -1017,6 +1247,22 @@ export const App: React.FC = () => {
           >
             <Heart size={13} />
             最愛 ({tracks.filter((t) => t.isFavorite).length})
+          </button>
+          <button
+            type="button"
+            className={`pill-chip ${activeTab.kind === 'folders' ? 'is-active' : ''}`}
+            onClick={() => switchTab({ kind: 'folders' })}
+          >
+            <Folder size={13} />
+            資料夾
+          </button>
+          <button
+            type="button"
+            className={`pill-chip ${activeTab.kind === 'recent' ? 'is-active' : ''}`}
+            onClick={() => switchTab({ kind: 'recent' })}
+          >
+            <Clock size={13} />
+            最近
           </button>
           {playlists.map((pl) => (
             <button
@@ -1145,6 +1391,76 @@ export const App: React.FC = () => {
             )}
           </div>
 
+          {/* 批次多選操作工具列 */}
+          {isSelectionMode && (
+            <div className="bulk-select-bar">
+              <span className="bulk-select-count">已選取 {selectedTrackIds.size} 首</span>
+              <div className="bulk-select-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    if (selectedTrackIds.size === displayedTracks.length) {
+                      setSelectedTrackIds(new Set());
+                    } else {
+                      setSelectedTrackIds(new Set(displayedTracks.map((t) => t.id)));
+                    }
+                  }}
+                >
+                  {selectedTrackIds.size === displayedTracks.length ? '取消全選' : '全選此頁'}
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={selectedTrackIds.size === 0}
+                  onClick={() => setBulkAddTrackIds(Array.from(selectedTrackIds))}
+                >
+                  <ListPlus size={14} />
+                  加入歌單
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={selectedTrackIds.size === 0}
+                  onClick={() => void handleBulkFavoriteSelected()}
+                >
+                  <Heart size={14} />
+                  批次最愛
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={selectedTrackIds.size === 0}
+                  onClick={() => {
+                    const ids = Array.from(selectedTrackIds);
+                    player.enqueueTracks(ids);
+                    setIsSelectionMode(false);
+                    setSelectedTrackIds(new Set());
+                    showToast(`已將 ${ids.length} 首歌曲加入待播佇列`);
+                  }}
+                >
+                  <ListEnd size={14} />
+                  加入待播
+                </button>
+
+                <button
+                  type="button"
+                  className="icon-btn icon-btn--sm"
+                  onClick={() => {
+                    setIsSelectionMode(false);
+                    setSelectedTrackIds(new Set());
+                  }}
+                  aria-label="結束多選模式"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
           {!isShowingCategoryCards && baseViewTracks.length > 0 && (
             <div className="sort-toolbar">
               <div className="sort-controls">
@@ -1183,6 +1499,19 @@ export const App: React.FC = () => {
                   {sortOrder === 'asc' ? <ArrowDownAZ size={16} /> : <ArrowUpAZ size={16} />}
                   <span>{sortOrder === 'asc' ? '正序' : '倒序'}</span>
                 </button>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm ${isSelectionMode ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    setIsSelectionMode((prev) => !prev);
+                    setSelectedTrackIds(new Set());
+                  }}
+                  title="批次勾選多首歌曲加入歌單、最愛或待播佇列"
+                >
+                  <CheckSquare size={15} />
+                  <span>{isSelectionMode ? '退出多選' : '多選'}</span>
+                </button>
               </div>
 
               {dateSyncProgress ? (
@@ -1204,7 +1533,7 @@ export const App: React.FC = () => {
                 )
               )}
 
-              {activeTab.kind === 'all' && tracks.length > 1 && (
+              {activeTab.kind === 'all' && tracks.length > 1 && storageMode === 'local' && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -1230,17 +1559,16 @@ export const App: React.FC = () => {
 
           {isLoading ? (
             <div className="empty-state">
-              <p>正在載入本機音樂庫...</p>
+              <p>正在載入音樂庫...</p>
             </div>
           ) : tracks.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon-circle">
                 <Music2 size={36} />
               </div>
-              <h2>歡迎使用 MuseBox 離線音樂播放器 ({APP_VERSION})</h2>
+              <h2>歡迎使用 MuseBox 個人音樂播放器 ({APP_VERSION})</h2>
               <p>
-                全新 <strong>零拷貝極速索引引擎</strong>：直接綁定音樂資料夾，不需複製 10GB+ 音檔，
-                <strong>1,800+ 首歌約 1～2 秒即可全部載入</strong>並完成創作者與語言智慧分類！
+                支援零拷貝秒速綁定上千首音樂資料夾、10 段圖形等化器、同步動態歌詞、睡眠定時、倍速與 A-B 區間循環！
               </p>
               <div className="empty-actions">
                 {hasNativeDirPicker && (
@@ -1287,6 +1615,18 @@ export const App: React.FC = () => {
                   }
                 }}
               />
+            ) : activeTab.kind === 'folders' ? (
+              <FolderCategoryGrid
+                tracks={filterTracksByQuery(tracks, searchQuery)}
+                onSelectFolder={(folder) =>
+                  setActiveTab({ kind: 'folders', selectedFolder: folder })
+                }
+                onPlayFolderAll={(_folder, trackIds) => {
+                  if (trackIds.length > 0) {
+                    player.playTrackFromList(trackIds[0], trackIds);
+                  }
+                }}
+              />
             ) : (
               <LanguageCategoryGrid
                 tracks={filterTracksByQuery(tracks, searchQuery)}
@@ -1305,8 +1645,8 @@ export const App: React.FC = () => {
               <h3>此列表中尚無符合的歌曲</h3>
               <p>
                 {activeTab.kind === 'playlist'
-                  ? '可從「全部音樂」點擊歌曲右側選單將喜歡的音樂加入此歌單！'
-                  : '請嘗試清除搜尋關鍵字或匯入更多音檔。'}
+                  ? '可從「全部音樂」點擊歌曲右側選單（或開啟「多選」批次勾選）將歌曲加入此歌單！'
+                  : '請嘗試清除搜尋關鍵字或開始播放音樂以累積紀錄。'}
               </p>
             </div>
           ) : (
@@ -1316,6 +1656,16 @@ export const App: React.FC = () => {
               isPlaying={player.isPlaying}
               allowCustomReorder={canCustomReorder}
               isInsidePlaylist={activeTab.kind === 'playlist'}
+              isSelectionMode={isSelectionMode}
+              selectedTrackIds={selectedTrackIds}
+              onToggleSelectTrack={(id) => {
+                setSelectedTrackIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                });
+              }}
               onPlayTrack={(id) =>
                 player.playTrackFromList(
                   id,
@@ -1324,6 +1674,10 @@ export const App: React.FC = () => {
               }
               onTogglePlayPause={() => void player.togglePlayPause()}
               onReorder={(newIds) => void handleReorderPlaylistTracks(newIds)}
+              onPlayNext={(t) => {
+                player.insertPlayNext(t.id);
+                showToast(`已插播為下一首：「${t.title}」`);
+              }}
               onToggleFavorite={(t) => void handleToggleFavorite(t)}
               onAddToPlaylist={(t) => setAddingTrackToPlaylist(t)}
               onEditTrack={(t) => setEditingTrack(t)}
@@ -1345,6 +1699,12 @@ export const App: React.FC = () => {
         isShuffle={player.isShuffle}
         volume={player.volume}
         isMuted={player.isMuted}
+        playbackRate={player.playbackRate}
+        eqEnabled={player.eqSettings.enabled}
+        abLoop={player.abLoop}
+        sleepTimerMode={player.sleepTimerMode}
+        sleepRemainingSec={player.sleepRemainingSec}
+        queueCount={player.effectiveQueueIds.length}
         onTogglePlayPause={() => void player.togglePlayPause()}
         onSeekTo={player.seekTo}
         onSeekBy={player.seekBy}
@@ -1356,6 +1716,9 @@ export const App: React.FC = () => {
         onToggleMute={player.toggleMute}
         onToggleFavorite={(t) => void handleToggleFavorite(t)}
         onAddToPlaylist={(t) => setAddingTrackToPlaylist(t)}
+        onOpenLyrics={() => setLyricsOpen(true)}
+        onOpenEqualizer={() => setEqualizerOpen(true)}
+        onOpenQueue={() => setQueueOpen(true)}
         onSelectArtist={(artist) => switchTab({ kind: 'artists', selectedArtist: artist })}
       />
 
@@ -1420,6 +1783,49 @@ export const App: React.FC = () => {
         zipInputId={ZIP_INPUT_ID}
       />
 
+      <EqualizerModal
+        isOpen={equalizerOpen}
+        onClose={() => setEqualizerOpen(false)}
+        isPlaying={player.isPlaying}
+        hasCurrentTrack={Boolean(player.currentTrack)}
+        eqSettings={player.eqSettings}
+        playbackRate={player.playbackRate}
+        abLoop={player.abLoop}
+        sleepTimerMode={player.sleepTimerMode}
+        sleepRemainingSec={player.sleepRemainingSec}
+        onSetEqEnabled={player.setEqEnabled}
+        onSelectEqPreset={player.selectEqPreset}
+        onSetEqBandGain={player.setEqBandGain}
+        onSetPlaybackRate={player.setPlaybackRate}
+        onToggleAbLoopStep={player.toggleAbLoopStep}
+        onClearAbLoop={player.clearAbLoop}
+        onSetSleepTimerMinutes={player.setSleepTimerMinutes}
+        onSetSleepTimerEndOfTrack={player.setSleepTimerEndOfTrack}
+        onCancelSleepTimer={player.cancelSleepTimer}
+        ensureAudioGraphAttached={player.ensureAudioGraphAttached}
+      />
+
+      <LyricsModal
+        isOpen={lyricsOpen}
+        onClose={() => setLyricsOpen(false)}
+        track={player.currentTrack}
+        currentTime={player.currentTime}
+        onSeekTo={player.seekTo}
+        onSaveLyrics={handleSaveLyrics}
+      />
+
+      <QueueModal
+        isOpen={queueOpen}
+        onClose={() => setQueueOpen(false)}
+        queueIds={player.effectiveQueueIds}
+        allTracks={tracks}
+        currentTrackId={player.currentTrackId}
+        isPlaying={player.isPlaying}
+        onJumpToTrack={player.jumpToQueueTrack}
+        onRemoveFromQueue={player.removeFromQueue}
+        onClearUpcoming={player.clearUpcomingQueue}
+      />
+
       <TrackEditModal
         track={editingTrack}
         onClose={() => setEditingTrack(null)}
@@ -1438,9 +1844,14 @@ export const App: React.FC = () => {
 
       <AddToPlaylistModal
         track={addingTrackToPlaylist}
+        bulkTrackIds={bulkAddTrackIds}
         playlists={playlists}
-        onClose={() => setAddingTrackToPlaylist(null)}
+        onClose={() => {
+          setAddingTrackToPlaylist(null);
+          setBulkAddTrackIds([]);
+        }}
         onToggleTrackInPlaylist={handleToggleTrackInPlaylist}
+        onAddBulkTracksToPlaylist={handleAddBulkTracksToPlaylist}
         onQuickCreateAndAdd={handleQuickCreatePlaylistAndAdd}
       />
 
@@ -1448,6 +1859,12 @@ export const App: React.FC = () => {
         isOpen={settingsOpen}
         trackCount={tracks.length}
         playlistCount={playlists.length}
+        storageMode={storageMode}
+        remoteServerUrl={remoteServerUrl}
+        themeMode={themeMode}
+        onChangeTheme={setThemeMode}
+        onSwitchToLocalMode={handleSwitchToLocalMode}
+        onConnectRemoteServer={handleConnectRemoteServer}
         onClose={() => setSettingsOpen(false)}
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}

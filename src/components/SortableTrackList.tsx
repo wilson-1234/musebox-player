@@ -20,13 +20,16 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   ArrowDown,
   ArrowUp,
+  CheckSquare,
   Edit3,
   GripVertical,
   Heart,
+  ListEnd,
   ListPlus,
   MoreVertical,
   Pause,
   Play,
+  Square,
   Trash2,
 } from 'lucide-react';
 import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, Track } from '../types/music';
@@ -42,9 +45,14 @@ interface SortableTrackListProps {
   allowCustomReorder?: boolean;
   /** 若在自訂歌單檢視內，垃圾桶按鈕代表「從歌單移除」而非刪除檔案 */
   isInsidePlaylist?: boolean;
+  /** Samsung Music 風格多選批次模式 */
+  isSelectionMode?: boolean;
+  selectedTrackIds?: Set<string>;
+  onToggleSelectTrack?: (trackId: string) => void;
   onPlayTrack: (trackId: string) => void;
   onTogglePlayPause: () => void;
   onReorder?: (newTrackIds: string[]) => void;
+  onPlayNext?: (track: Track) => void;
   onToggleFavorite: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
   onEditTrack: (track: Track) => void;
@@ -60,8 +68,12 @@ interface RowProps {
   isPlaying: boolean;
   allowCustomReorder: boolean;
   isInsidePlaylist: boolean;
+  isSelectionMode: boolean;
+  isSelected: boolean;
+  onToggleSelect: () => void;
   onPlay: () => void;
   onMoveStep?: (delta: -1 | 1) => void;
+  onPlayNext?: () => void;
   onToggleFavorite: () => void;
   onAddToPlaylist: () => void;
   onEditTrack: () => void;
@@ -78,8 +90,12 @@ const SortableTrackRow: React.FC<RowProps> = ({
   isPlaying,
   allowCustomReorder,
   isInsidePlaylist,
+  isSelectionMode,
+  isSelected,
+  onToggleSelect,
   onPlay,
   onMoveStep,
+  onPlayNext,
   onToggleFavorite,
   onAddToPlaylist,
   onEditTrack,
@@ -108,45 +124,58 @@ const SortableTrackRow: React.FC<RowProps> = ({
     <div
       ref={setNodeRef}
       style={style}
-      className={`track-row ${isActive ? 'is-active' : ''} ${isDragging ? 'is-dragging' : ''}`}
-      onDoubleClick={onPlay}
+      className={`track-row ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''} ${isDragging ? 'is-dragging' : ''}`}
+      onDoubleClick={isSelectionMode ? onToggleSelect : onPlay}
     >
-      {/* 左側：拖曳手把（自訂歌單順序模式）或序號/播放按鈕 */}
+      {/* 左側：多選方框 或 拖曳手把／序號 */}
       <div className="track-col-leading">
-        {allowCustomReorder && (
+        {isSelectionMode ? (
           <button
             type="button"
-            className="drag-handle-btn"
-            aria-label={`拖曳調整 ${track.title} 順序`}
-            title="按住上下拖曳調整歌單順序"
-            {...attributes}
-            {...listeners}
+            className={`icon-btn icon-btn--sm ${isSelected ? 'is-highlighted' : ''}`}
+            onClick={onToggleSelect}
+            aria-label={isSelected ? `取消選取 ${track.title}` : `選取 ${track.title}`}
           >
-            <GripVertical size={17} />
+            {isSelected ? <CheckSquare size={18} /> : <Square size={18} />}
           </button>
-        )}
+        ) : (
+          <>
+            {allowCustomReorder && (
+              <button
+                type="button"
+                className="drag-handle-btn"
+                aria-label={`拖曳調整 ${track.title} 順序`}
+                title="按住上下拖曳調整歌單順序"
+                {...attributes}
+                {...listeners}
+              >
+                <GripVertical size={17} />
+              </button>
+            )}
 
-        <button
-          type="button"
-          className="track-index-play"
-          onClick={onPlay}
-          aria-label={isActive && isPlaying ? `暫停 ${track.title}` : `播放 ${track.title}`}
-        >
-          {isActive && isPlaying ? (
-            <Pause size={15} className="accent-icon" />
-          ) : isActive ? (
-            <Play size={15} className="accent-icon" />
-          ) : (
-            <>
-              <span className="row-num">{index + 1}</span>
-              <Play size={15} className="row-hover-play" />
-            </>
-          )}
-        </button>
+            <button
+              type="button"
+              className="track-index-play"
+              onClick={onPlay}
+              aria-label={isActive && isPlaying ? `暫停 ${track.title}` : `播放 ${track.title}`}
+            >
+              {isActive && isPlaying ? (
+                <Pause size={15} className="accent-icon" />
+              ) : isActive ? (
+                <Play size={15} className="accent-icon" />
+              ) : (
+                <>
+                  <span className="row-num">{index + 1}</span>
+                  <Play size={15} className="row-hover-play" />
+                </>
+              )}
+            </button>
+          </>
+        )}
       </div>
 
       {/* 主資訊：封面 + 曲名 + 創作者 + 語言標籤 */}
-      <div className="track-col-main" onClick={onPlay}>
+      <div className="track-col-main" onClick={isSelectionMode ? onToggleSelect : onPlay}>
         <TrackCover track={track} size="sm" isPlaying={isActive && isPlaying} />
         <div className="track-main-text">
           <div className="track-title-wrap">
@@ -229,6 +258,18 @@ const SortableTrackRow: React.FC<RowProps> = ({
           <Heart size={16} fill={track.isFavorite ? 'currentColor' : 'none'} />
         </button>
 
+        {onPlayNext && (
+          <button
+            type="button"
+            className="icon-btn icon-btn--sm wide-row-action"
+            onClick={onPlayNext}
+            aria-label="插播為下一首"
+            title="插播為下一首 (Play Next)"
+          >
+            <ListEnd size={16} />
+          </button>
+        )}
+
         <button
           type="button"
           className="icon-btn icon-btn--sm wide-row-action"
@@ -279,9 +320,13 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
   isPlaying,
   allowCustomReorder = false,
   isInsidePlaylist = false,
+  isSelectionMode = false,
+  selectedTrackIds,
+  onToggleSelectTrack,
   onPlayTrack,
   onTogglePlayPause,
   onReorder,
+  onPlayNext,
   onToggleFavorite,
   onAddToPlaylist,
   onEditTrack,
@@ -362,8 +407,11 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                   total={tracks.length}
                   isActive={isActive}
                   isPlaying={isPlaying}
-                  allowCustomReorder={allowCustomReorder}
+                  allowCustomReorder={allowCustomReorder && !isSelectionMode}
                   isInsidePlaylist={isInsidePlaylist}
+                  isSelectionMode={isSelectionMode}
+                  isSelected={Boolean(selectedTrackIds?.has(track.id))}
+                  onToggleSelect={() => onToggleSelectTrack?.(track.id)}
                   onPlay={() => {
                     if (isActive) {
                       onTogglePlayPause();
@@ -372,8 +420,11 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                     }
                   }}
                   onMoveStep={
-                    allowCustomReorder ? (delta) => handleMoveStep(idx, delta) : undefined
+                    allowCustomReorder && !isSelectionMode
+                      ? (delta) => handleMoveStep(idx, delta)
+                      : undefined
                   }
+                  onPlayNext={onPlayNext ? () => onPlayNext(track) : undefined}
                   onToggleFavorite={() => onToggleFavorite(track)}
                   onAddToPlaylist={() => onAddToPlaylist(track)}
                   onEditTrack={() => onEditTrack(track)}
@@ -414,6 +465,21 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                 ? formatDate(menuTrack.fileDate)
                 : '待同步'}
             </p>
+
+            {onPlayNext && (
+              <button
+                type="button"
+                className="action-sheet-btn"
+                onClick={() => {
+                  const target = menuTrack;
+                  setMenuTrackId(null);
+                  onPlayNext(target);
+                }}
+              >
+                <ListEnd size={18} />
+                <span>插播為下一首 (Play Next)</span>
+              </button>
+            )}
 
             <button
               type="button"

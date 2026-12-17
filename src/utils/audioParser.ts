@@ -351,6 +351,7 @@ export async function parseAudioHeaderEnrichment(
   language?: Track['language'];
   duration?: number;
   coverDataUrl?: string;
+  lyrics?: string;
 }> {
   const headerSlice = blob.size > 256 * 1024 ? blob.slice(0, 256 * 1024) : blob;
   const metadata = await withTimeout(
@@ -373,12 +374,19 @@ export async function parseAudioHeaderEnrichment(
   const album = metadata.common.album?.trim() || undefined;
   const genre = metadata.common.genre?.join(' ') || '';
   const tagLanguage = metadata.common.language || '';
+  const lyricsText = metadata.common.lyrics?.length
+    ? metadata.common.lyrics
+        .map((l) => (typeof l === 'string' ? l : l.text || ''))
+        .filter(Boolean)
+        .join('\n')
+    : undefined;
   const language = detectSmartLanguage({
     title,
     artist,
     album,
     genre,
     tagLanguage,
+    lyrics: lyricsText,
   });
 
   let duration: number | undefined;
@@ -409,5 +417,6 @@ export async function parseAudioHeaderEnrichment(
     language,
     duration,
     coverDataUrl,
+    lyrics: lyricsText,
   };
 }

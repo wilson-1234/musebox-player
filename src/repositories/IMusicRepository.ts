@@ -13,6 +13,7 @@ export type TrackEditablePatch = Partial<
     | 'fileDate'
     | 'fileSize'
     | 'coverDataUrl'
+    | 'lyrics'
     | 'isFavorite'
     | 'playCount'
     | 'lastPlayedAt'

@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IMusicRepository } from '../repositories/IMusicRepository';
 import { RepeatMode, Track } from '../types/music';
+import {
+  AudioEqualizerEngine,
+  EQ_PRESETS,
+  EqPresetId,
+  EqSettings,
+  loadSavedEqSettings,
+  saveEqSettings,
+} from '../utils/equalizer';
 import { buildShuffledOrder } from '../utils/sorter';
+
+export type SleepTimerMode = 'off' | 'countdown' | 'end_of_track';
+
+export interface AbLoopState {
+  a: number | null;
+  b: number | null;
+}
 
 interface UseAudioPlayerOptions {
   repository: IMusicRepository;
@@ -10,6 +25,7 @@ interface UseAudioPlayerOptions {
   onDurationResolved?: (trackId: string, durationSec: number) => void;
   onTrackSourceMissing?: (track: Track | undefined) => void;
   onPlaybackError?: (track: Track | undefined) => void;
+  onSleepTimerTriggered?: () => void;
 }
 
 export function useAudioPlayer({
@@ -19,10 +35,12 @@ export function useAudioPlayer({
   onDurationResolved,
   onTrackSourceMissing,
   onPlaybackError,
+  onSleepTimerTriggered,
 }: UseAudioPlayerOptions) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const consecutiveErrorRef = useRef(0);
+  const eqEngineRef = useRef<AudioEqualizerEngine | null>(null);
 
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
   const [baseQueueIds, setBaseQueueIds] = useState<string[]>([]);
@@ -30,6 +48,7 @@ export function useAudioPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+
   const [repeatMode, setRepeatMode] = useState<RepeatMode>(() => {
     const saved = localStorage.getItem('musebox_repeat');
     return saved === 'all' || saved === 'one' || saved === 'off' ? saved : 'all';
@@ -43,6 +62,22 @@ export function useAudioPlayer({
   });
   const [isMuted, setIsMuted] = useState(false);
 
+  // 倍速播放 (0.5x ~ 2.0x)
+  const [playbackRate, setPlaybackRateState] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('musebox_speed'));
+    return Number.isFinite(saved) && saved >= 0.5 && saved <= 2.0 ? saved : 1.0;
+  });
+
+  // A-B 區間循環
+  const [abLoop, setAbLoop] = useState<AbLoopState>({ a: null, b: null });
+
+  // 睡眠定時器
+  const [sleepTimerMode, setSleepTimerMode] = useState<SleepTimerMode>('off');
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number>(0);
+
+  // 10 段圖形等化器狀態
+  const [eqSettings, setEqSettings] = useState<EqSettings>(() => loadSavedEqSettings());
+
   const trackMap = useMemo(() => new Map(allTracks.map((t) => [t.id, t])), [allTracks]);
   const currentTrack = currentTrackId ? trackMap.get(currentTrackId) ?? null : null;
 
@@ -51,7 +86,7 @@ export function useAudioPlayer({
     return raw.filter((id) => trackMap.has(id));
   }, [isShuffle, shuffledQueueIds, baseQueueIds, trackMap]);
 
-  // 將持久化 <audio> 掛載於 DOM，避免 Android 背景節電機制將游離的 Audio 物件休眠回收
+  // 掛載持久化 DOM <audio> 元素，提升 Windows 與 Android 背景播放穩定度
   useEffect(() => {
     let mountedEl = audioRef.current;
     if (!mountedEl) {
@@ -63,11 +98,16 @@ export function useAudioPlayer({
       audioRef.current = audio;
       mountedEl = audio;
     }
+    if (!eqEngineRef.current) {
+      eqEngineRef.current = new AudioEqualizerEngine();
+    }
     return () => {
       if (activeObjectUrlRef.current) {
         repository.releaseTrackAudioUrl(activeObjectUrlRef.current);
         activeObjectUrlRef.current = null;
       }
+      eqEngineRef.current?.dispose();
+      eqEngineRef.current = null;
       if (mountedEl && mountedEl.parentNode) {
         mountedEl.pause();
         mountedEl.removeAttribute('src');
@@ -77,7 +117,6 @@ export function useAudioPlayer({
     };
   }, [repository]);
 
-  // 同步音量與靜音狀態
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -87,12 +126,79 @@ export function useAudioPlayer({
   }, [volume, isMuted]);
 
   useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.playbackRate = playbackRate;
+    localStorage.setItem('musebox_speed', String(playbackRate));
+  }, [playbackRate]);
+
+  useEffect(() => {
     localStorage.setItem('musebox_repeat', repeatMode);
   }, [repeatMode]);
 
   useEffect(() => {
     localStorage.setItem('musebox_shuffle', String(isShuffle));
   }, [isShuffle]);
+
+  // 同步等化器設定
+  useEffect(() => {
+    saveEqSettings(eqSettings);
+    const audio = audioRef.current;
+    const engine = eqEngineRef.current;
+    if (!audio || !engine) return;
+    if (eqSettings.enabled) {
+      engine.ensureAttached(audio, eqSettings);
+    } else {
+      engine.applySettings(eqSettings);
+    }
+  }, [eqSettings]);
+
+  const ensureAudioGraphAttached = useCallback(() => {
+    const audio = audioRef.current;
+    const engine = eqEngineRef.current;
+    if (!audio || !engine) return null;
+    engine.ensureAttached(audio, eqSettings);
+    return engine.getAnalyser();
+  }, [eqSettings]);
+
+  // 睡眠定時器倒數計時（僅在 countdown 模式下啟動每秒計時）
+  useEffect(() => {
+    if (sleepTimerMode !== 'countdown') return;
+    if (sleepRemainingSec <= 0) {
+      const audio = audioRef.current;
+      if (audio && !audio.paused) {
+        audio.pause();
+      }
+      setIsPlaying(false);
+      setSleepTimerMode('off');
+      onSleepTimerTriggered?.();
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSleepRemainingSec((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [sleepTimerMode, sleepRemainingSec, onSleepTimerTriggered]);
+
+  const setSleepTimerMinutes = useCallback((minutes: number) => {
+    if (minutes <= 0) {
+      setSleepTimerMode('off');
+      setSleepRemainingSec(0);
+      return;
+    }
+    setSleepTimerMode('countdown');
+    setSleepRemainingSec(Math.round(minutes * 60));
+  }, []);
+
+  const setSleepTimerEndOfTrack = useCallback(() => {
+    setSleepTimerMode('end_of_track');
+    setSleepRemainingSec(0);
+  }, []);
+
+  const cancelSleepTimer = useCallback(() => {
+    setSleepTimerMode('off');
+    setSleepRemainingSec(0);
+  }, []);
 
   const loadAndPlayTrack = useCallback(
     async (trackId: string, autoPlay = true) => {
@@ -113,16 +219,24 @@ export function useAudioPlayer({
 
       setCurrentTrackId(trackId);
       setCurrentTime(0);
+      setAbLoop({ a: null, b: null });
+
       const track = trackMap.get(trackId);
       if (track?.duration) {
         setDuration(track.duration);
       }
 
       audio.src = url;
+      audio.playbackRate = playbackRate;
       audio.load();
+
+      if (eqSettings.enabled && eqEngineRef.current) {
+        eqEngineRef.current.ensureAttached(audio, eqSettings);
+      }
 
       if (autoPlay) {
         try {
+          eqEngineRef.current?.resumeIfNeeded();
           await audio.play();
           consecutiveErrorRef.current = 0;
           setIsPlaying(true);
@@ -134,10 +248,9 @@ export function useAudioPlayer({
         setIsPlaying(false);
       }
     },
-    [repository, trackMap, onTrackPlayed, onTrackSourceMissing]
+    [repository, trackMap, playbackRate, eqSettings, onTrackPlayed, onTrackSourceMissing]
   );
 
-  /** 從目前列表點擊播放某首歌，同時將該列表設為播放佇列 */
   const playTrackFromList = useCallback(
     (trackId: string, contextTrackIds: string[]) => {
       const queue = contextTrackIds.length > 0 ? contextTrackIds : [trackId];
@@ -150,7 +263,65 @@ export function useAudioPlayer({
     [isShuffle, loadAndPlayTrack]
   );
 
-  /** 當使用者在歌單中拖曳調整順序時，若目前正播放該歌單，即時同步播放佇列順序 */
+  /** 插播為下一首（Play Next） */
+  const insertPlayNext = useCallback(
+    (trackId: string) => {
+      const insertAfterCurrent = (prev: string[]) => {
+        const cleaned = prev.filter((id) => id !== trackId);
+        if (!currentTrackId) return [trackId, ...cleaned];
+        const idx = cleaned.indexOf(currentTrackId);
+        if (idx < 0) return [trackId, ...cleaned];
+        const next = [...cleaned];
+        next.splice(idx + 1, 0, trackId);
+        return next;
+      };
+      setBaseQueueIds(insertAfterCurrent);
+      if (isShuffle) {
+        setShuffledQueueIds(insertAfterCurrent);
+      }
+    },
+    [currentTrackId, isShuffle]
+  );
+
+  /** 加入待播佇列尾端（支援單首與多選批次加入） */
+  const enqueueTracks = useCallback(
+    (trackIds: string[]) => {
+      if (trackIds.length === 0) return;
+      const appendUnique = (prev: string[]) => {
+        const existing = new Set(prev);
+        const toAdd = trackIds.filter((id) => !existing.has(id));
+        return [...prev, ...toAdd];
+      };
+      setBaseQueueIds(appendUnique);
+      if (isShuffle) {
+        setShuffledQueueIds(appendUnique);
+      }
+    },
+    [isShuffle]
+  );
+
+  const removeFromQueue = useCallback((trackId: string) => {
+    setBaseQueueIds((prev) => prev.filter((id) => id !== trackId));
+    setShuffledQueueIds((prev) => prev.filter((id) => id !== trackId));
+  }, []);
+
+  const clearUpcomingQueue = useCallback(() => {
+    if (!currentTrackId) {
+      setBaseQueueIds([]);
+      setShuffledQueueIds([]);
+      return;
+    }
+    setBaseQueueIds([currentTrackId]);
+    setShuffledQueueIds([currentTrackId]);
+  }, [currentTrackId]);
+
+  const jumpToQueueTrack = useCallback(
+    (trackId: string) => {
+      void loadAndPlayTrack(trackId, true);
+    },
+    [loadAndPlayTrack]
+  );
+
   const syncQueueOrder = useCallback(
     (orderedTrackIds: string[]) => {
       setBaseQueueIds(orderedTrackIds);
@@ -182,12 +353,15 @@ export function useAudioPlayer({
     }
 
     if (audio.paused) {
-      // 若底層音訊元素曾發生解碼錯誤或來源失效，按播放時重新載入目前這首歌（不跳下一首！）
+      eqEngineRef.current?.resumeIfNeeded();
       if (audio.error || !audio.src) {
         const resumePos = currentTime;
         await loadAndPlayTrack(currentTrackId, true);
         if (resumePos > 2 && audioRef.current && Number.isFinite(audioRef.current.duration)) {
-          audioRef.current.currentTime = Math.min(resumePos, Math.max(0, audioRef.current.duration - 2));
+          audioRef.current.currentTime = Math.min(
+            resumePos,
+            Math.max(0, audioRef.current.duration - 2)
+          );
         }
         return;
       }
@@ -195,7 +369,6 @@ export function useAudioPlayer({
         await audio.play();
         setIsPlaying(true);
       } catch {
-        // 播放失敗時嘗試重新載入目前曲目
         await loadAndPlayTrack(currentTrackId, true);
       }
     } else {
@@ -208,7 +381,8 @@ export function useAudioPlayer({
     (targetSeconds: number) => {
       const audio = audioRef.current;
       if (!audio || !currentTrackId) return;
-      const maxDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+      const maxDur =
+        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
       const clamped = Math.max(0, Math.min(targetSeconds, maxDur || targetSeconds));
       audio.currentTime = clamped;
       setCurrentTime(clamped);
@@ -216,7 +390,6 @@ export function useAudioPlayer({
     [currentTrackId, duration]
   );
 
-  /** 快進 / 快退指定秒數（預設 ±10 秒） */
   const seekBy = useCallback(
     (deltaSeconds: number) => {
       const audio = audioRef.current;
@@ -232,6 +405,16 @@ export function useAudioPlayer({
       const audio = audioRef.current;
       if (!audio) return;
 
+      // 睡眠定時「播完這首自動停止」模式
+      if (isAutoEnded && sleepTimerMode === 'end_of_track') {
+        setIsPlaying(false);
+        setSleepTimerMode('off');
+        audio.currentTime = 0;
+        setCurrentTime(0);
+        onSleepTimerTriggered?.();
+        return;
+      }
+
       if (isAutoEnded && repeatMode === 'one' && currentTrackId) {
         audio.currentTime = 0;
         void audio.play();
@@ -240,9 +423,7 @@ export function useAudioPlayer({
       }
 
       const queue =
-        effectiveQueueIds.length > 0
-          ? effectiveQueueIds
-          : allTracks.map((t) => t.id);
+        effectiveQueueIds.length > 0 ? effectiveQueueIds : allTracks.map((t) => t.id);
       if (queue.length === 0) return;
 
       const idx = currentTrackId ? queue.indexOf(currentTrackId) : -1;
@@ -258,23 +439,29 @@ export function useAudioPlayer({
       const nextIdx = idx >= 0 ? (idx + 1) % queue.length : 0;
       void loadAndPlayTrack(queue[nextIdx], true);
     },
-    [allTracks, currentTrackId, effectiveQueueIds, loadAndPlayTrack, onTrackPlayed, repeatMode]
+    [
+      allTracks,
+      currentTrackId,
+      effectiveQueueIds,
+      loadAndPlayTrack,
+      onSleepTimerTriggered,
+      onTrackPlayed,
+      repeatMode,
+      sleepTimerMode,
+    ]
   );
 
   const playPrev = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
-    // 播放超過 3 秒時按「上一首」，先回到本曲開頭；3 秒內再按則切回上一首
     if (audio.currentTime > 3) {
       seekTo(0);
       return;
     }
 
     const queue =
-      effectiveQueueIds.length > 0
-        ? effectiveQueueIds
-        : allTracks.map((t) => t.id);
+      effectiveQueueIds.length > 0 ? effectiveQueueIds : allTracks.map((t) => t.id);
     if (queue.length === 0) return;
 
     const idx = currentTrackId ? queue.indexOf(currentTrackId) : -1;
@@ -307,12 +494,73 @@ export function useAudioPlayer({
     setIsMuted((prev) => !prev);
   }, []);
 
-  // 綁定 HTMLAudioElement 原生事件
+  const setPlaybackRate = useCallback((rate: number) => {
+    const clamped = Math.max(0.5, Math.min(2.0, rate));
+    setPlaybackRateState(clamped);
+  }, []);
+
+  // A-B 循環控制
+  const toggleAbLoopStep = useCallback(() => {
+    if (!currentTrackId) return;
+    setAbLoop((prev) => {
+      if (prev.a === null) {
+        return { a: currentTime, b: null };
+      }
+      if (prev.b === null) {
+        if (currentTime > prev.a + 0.8) {
+          return { a: prev.a, b: currentTime };
+        }
+        return { a: currentTime, b: null };
+      }
+      return { a: null, b: null };
+    });
+  }, [currentTime, currentTrackId]);
+
+  const clearAbLoop = useCallback(() => {
+    setAbLoop({ a: null, b: null });
+  }, []);
+
+  // 等化器控制
+  const setEqEnabled = useCallback((enabled: boolean) => {
+    setEqSettings((prev) => ({ ...prev, enabled }));
+  }, []);
+
+  const selectEqPreset = useCallback((presetId: Exclude<EqPresetId, 'custom'>) => {
+    const found = EQ_PRESETS.find((p) => p.id === presetId);
+    if (!found) return;
+    setEqSettings({
+      enabled: true,
+      preset: presetId,
+      gains: [...found.gains],
+    });
+  }, []);
+
+  const setEqBandGain = useCallback((bandIndex: number, gainDb: number) => {
+    setEqSettings((prev) => {
+      const nextGains = [...prev.gains];
+      nextGains[bandIndex] = Math.max(-12, Math.min(12, gainDb));
+      return {
+        enabled: true,
+        preset: 'custom',
+        gains: nextGains,
+      };
+    });
+  }, []);
+
+  // 綁定 HTMLAudioElement 原生事件（含 A-B 區間循環與解碼錯誤自動跳曲）
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
-    const handleTimeUpdate = () => setCurrentTime(audio.currentTime || 0);
+    const handleTimeUpdate = () => {
+      const t = audio.currentTime || 0;
+      if (abLoop.a !== null && abLoop.b !== null && abLoop.b > abLoop.a + 0.5 && t >= abLoop.b) {
+        audio.currentTime = abLoop.a;
+        setCurrentTime(abLoop.a);
+        return;
+      }
+      setCurrentTime(t);
+    };
     const handleLoadedMetadata = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
@@ -323,6 +571,7 @@ export function useAudioPlayer({
     };
     const handlePlay = () => {
       consecutiveErrorRef.current = 0;
+      eqEngineRef.current?.resumeIfNeeded();
       setIsPlaying(true);
     };
     const handlePause = () => setIsPlaying(false);
@@ -331,7 +580,6 @@ export function useAudioPlayer({
       if (!audio.src) return;
       consecutiveErrorRef.current += 1;
       onPlaybackError?.(currentTrack ?? undefined);
-      // 遇到單一損毀音檔或解碼中斷時自動跳至下一首（連續失敗超過 5 首才停止避免無窮迴圈）
       if (consecutiveErrorRef.current <= 5) {
         window.setTimeout(() => playNext(true), 450);
       } else {
@@ -354,9 +602,9 @@ export function useAudioPlayer({
       audio.removeEventListener('ended', handleEnded);
       audio.removeEventListener('error', handleError);
     };
-  }, [currentTrack, currentTrackId, onDurationResolved, onPlaybackError, playNext]);
+  }, [abLoop.a, abLoop.b, currentTrack, currentTrackId, onDurationResolved, onPlaybackError, playNext]);
 
-  // 綁定 Media Session API：支援 Android 鎖定畫面 / 通知列 / 藍牙耳機與 Windows 媒體鍵
+  // 綁定 Media Session API
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
 
@@ -385,13 +633,14 @@ export function useAudioPlayer({
       try {
         ms.setActionHandler(action, handler);
       } catch {
-        // 部分平台不支援特定 action 時忽略
+        // ignore unsupported
       }
     };
 
     safeSetHandler('play', () => {
       const audio = audioRef.current;
       if (audio && audio.src) {
+        eqEngineRef.current?.resumeIfNeeded();
         void audio.play().catch(() => {});
       } else {
         void togglePlayPause();
@@ -424,7 +673,6 @@ export function useAudioPlayer({
     };
   }, [playNext, playPrev, seekBy, seekTo, togglePlayPause]);
 
-  // 同步 Android 鎖屏進度條位置
   useEffect(() => {
     if (!('mediaSession' in navigator) || !('setPositionState' in navigator.mediaSession)) {
       return;
@@ -433,16 +681,16 @@ export function useAudioPlayer({
       try {
         navigator.mediaSession.setPositionState({
           duration,
-          playbackRate: 1,
+          playbackRate,
           position: Math.min(currentTime, duration),
         });
       } catch {
-        // ignore invalid position edge case
+        // ignore
       }
     }
-  }, [currentTime, duration]);
+  }, [currentTime, duration, playbackRate]);
 
-  // Windows 電腦端全域鍵盤快捷鍵（空白鍵播放/暫停、左右鍵 ±10 秒、M 靜音）
+  // Windows 電腦全域鍵盤快捷鍵
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -486,7 +734,17 @@ export function useAudioPlayer({
     isShuffle,
     volume,
     isMuted,
+    playbackRate,
+    abLoop,
+    sleepTimerMode,
+    sleepRemainingSec,
+    eqSettings,
     playTrackFromList,
+    insertPlayNext,
+    enqueueTracks,
+    removeFromQueue,
+    clearUpcomingQueue,
+    jumpToQueueTrack,
     syncQueueOrder,
     togglePlayPause,
     seekTo,
@@ -497,5 +755,15 @@ export function useAudioPlayer({
     toggleShuffle,
     setVolume,
     toggleMute,
+    setPlaybackRate,
+    toggleAbLoopStep,
+    clearAbLoop,
+    setSleepTimerMinutes,
+    setSleepTimerEndOfTrack,
+    cancelSleepTimer,
+    setEqEnabled,
+    selectEqPreset,
+    setEqBandGain,
+    ensureAudioGraphAttached,
   };
 }

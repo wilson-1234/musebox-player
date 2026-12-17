@@ -837,6 +837,7 @@ export class LocalMusicRepository implements IMusicRepository {
         fileDate: file.lastModified || existing.fileDate,
         fileDateSynced: true,
         coverDataUrl: existing.coverDataUrl || enriched.coverDataUrl,
+        lyrics: existing.lyrics || enriched.lyrics,
         title: existing.isArtistManual ? existing.title : enriched.title || existing.title,
         artist: existing.isArtistManual ? existing.artist : enriched.artist || existing.artist,
         language: existing.isLanguageManual

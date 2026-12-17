@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Globe, Play, User } from 'lucide-react';
+import { Folder, Globe, Play, User } from 'lucide-react';
 import {
   LANGUAGE_BADGE_COLORS,
   LANGUAGE_LABELS,
@@ -168,6 +168,75 @@ export const LanguageCategoryGrid: React.FC<LanguageGridProps> = ({
             </h3>
             <p className="category-sub">{LANGUAGE_DESCRIPTIONS[group.lang]}</p>
           </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+interface FolderGridProps {
+  tracks: Track[];
+  onSelectFolder: (folderName: string) => void;
+  onPlayFolderAll: (folderName: string, trackIds: string[]) => void;
+}
+
+export const FolderCategoryGrid: React.FC<FolderGridProps> = ({
+  tracks,
+  onSelectFolder,
+  onPlayFolderAll,
+}) => {
+  const folderGroups = useMemo(() => {
+    const map = new Map<string, { name: string; tracks: Track[] }>();
+    for (const track of tracks) {
+      const folderName = track.album?.trim() || '本機資料夾';
+      const existing = map.get(folderName);
+      if (existing) {
+        existing.tracks.push(track);
+      } else {
+        map.set(folderName, { name: folderName, tracks: [track] });
+      }
+    }
+    const collator = new Intl.Collator(['zh-Hant', 'ja', 'ko', 'en'], { numeric: true });
+    return Array.from(map.values()).sort(
+      (a, b) => b.tracks.length - a.tracks.length || collator.compare(a.name, b.name)
+    );
+  }, [tracks]);
+
+  return (
+    <div className="category-grid">
+      {folderGroups.map((group) => (
+        <div
+          key={group.name}
+          className="category-card"
+          onClick={() => onSelectFolder(group.name)}
+        >
+          <div
+            className="category-avatar"
+            style={{ background: getCoverGradient(`folder-${group.name}`) }}
+          >
+            <Folder size={24} />
+          </div>
+          <div className="category-info">
+            <h3 className="category-title" title={group.name}>
+              {group.name}
+            </h3>
+            <p className="category-sub">{group.tracks.length} 首歌曲</p>
+          </div>
+          <button
+            type="button"
+            className="category-play-btn"
+            aria-label={`播放資料夾「${group.name}」全部歌曲`}
+            title="播放此資料夾全部歌曲"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlayFolderAll(
+                group.name,
+                group.tracks.map((t) => t.id)
+              );
+            }}
+          >
+            <Play size={16} className="play-offset" />
+          </button>
         </div>
       ))}
     </div>

@@ -36,6 +36,8 @@ export interface Track {
   addedAt: number; // 匯入播放器時間 (timestamp ms)
   mimeType: string;
   coverDataUrl?: string;
+  /** 內嵌或手動匯入的 .lrc 動態歌詞／純文字歌詞 */
+  lyrics?: string;
   playCount: number;
   lastPlayedAt?: number;
   isFavorite: boolean;
@@ -70,9 +72,14 @@ export type SortOrder = 'asc' | 'desc';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
+export type ThemeMode = 'midnight' | 'amoled' | 'light';
+
 export type NavigationTab =
   | { kind: 'all' }
   | { kind: 'favorites' }
+  | { kind: 'recent' }
+  | { kind: 'mostPlayed' }
+  | { kind: 'folders'; selectedFolder?: string }
   | { kind: 'artists'; selectedArtist?: string }
   | { kind: 'languages'; selectedLanguage?: SongLanguage }
   | { kind: 'playlist'; playlistId: string };

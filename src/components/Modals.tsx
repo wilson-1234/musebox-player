@@ -8,16 +8,24 @@ import {
   Files,
   FolderOpen,
   HardDrive,
+  Palette,
   Plus,
   RefreshCw,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { LANGUAGE_LABELS, Playlist, SongLanguage, Track } from '../types/music';
+import {
+  LANGUAGE_LABELS,
+  Playlist,
+  SongLanguage,
+  StorageSourceType,
+  ThemeMode,
+  Track,
+} from '../types/music';
 import { ModalDialog } from './ModalDialog';
 
-export const APP_VERSION = 'v1.9';
+export const APP_VERSION = 'v2.0';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
@@ -331,49 +339,70 @@ export const PlaylistFormModal: React.FC<PlaylistFormModalProps> = ({
   );
 };
 
-/* ===================== 3. 將歌曲加入自訂歌單彈窗 ===================== */
+/* ===================== 3. 將單曲或批次選取的多首歌曲加入自訂歌單彈窗 ===================== */
 interface AddToPlaylistModalProps {
   track: Track | null;
+  bulkTrackIds?: string[];
   playlists: Playlist[];
   onClose: () => void;
   onToggleTrackInPlaylist: (playlistId: string, trackId: string) => Promise<void>;
-  onQuickCreateAndAdd: (name: string, trackId: string) => Promise<void>;
+  onAddBulkTracksToPlaylist?: (playlistId: string, trackIds: string[]) => Promise<void>;
+  onQuickCreateAndAdd: (name: string, trackIds: string[]) => Promise<void>;
 }
 
 export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
   track,
+  bulkTrackIds = [],
   playlists,
   onClose,
   onToggleTrackInPlaylist,
+  onAddBulkTracksToPlaylist,
   onQuickCreateAndAdd,
 }) => {
   const [quickName, setQuickName] = useState('');
+  const isBulk = !track && bulkTrackIds.length > 0;
+  const isOpen = Boolean(track) || isBulk;
+  const targetIds = track ? [track.id] : bulkTrackIds;
 
   const handleQuickCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!track || !quickName.trim()) return;
-    await onQuickCreateAndAdd(quickName.trim(), track.id);
+    if (targetIds.length === 0 || !quickName.trim()) return;
+    await onQuickCreateAndAdd(quickName.trim(), targetIds);
     setQuickName('');
+    if (isBulk) onClose();
   };
 
   return (
     <ModalDialog
-      isOpen={Boolean(track)}
+      isOpen={isOpen}
       onClose={onClose}
-      title={track ? `將「${track.title}」加入歌單` : '加入歌單'}
+      title={
+        track
+          ? `將「${track.title}」加入歌單`
+          : isBulk
+            ? `批次將 ${bulkTrackIds.length} 首歌曲加入歌單`
+            : '加入歌單'
+      }
     >
-      {track && (
+      {isOpen && (
         <div className="form-stack">
           {playlists.length > 0 ? (
             <div className="playlist-pick-list">
               {playlists.map((pl) => {
-                const included = pl.trackIds.includes(track.id);
+                const included = track ? pl.trackIds.includes(track.id) : false;
                 return (
                   <button
                     key={pl.id}
                     type="button"
                     className={`playlist-pick-item ${included ? 'is-included' : ''}`}
-                    onClick={() => void onToggleTrackInPlaylist(pl.id, track.id)}
+                    onClick={async () => {
+                      if (track) {
+                        await onToggleTrackInPlaylist(pl.id, track.id);
+                      } else if (onAddBulkTracksToPlaylist) {
+                        await onAddBulkTracksToPlaylist(pl.id, bulkTrackIds);
+                        onClose();
+                      }
+                    }}
                   >
                     <div>
                       <div className="playlist-pick-name">{pl.name}</div>
@@ -417,11 +446,17 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
   );
 };
 
-/* ===================== 4. 資料儲存模式、強制更新快取與備份彈窗 ===================== */
+/* ===================== 4. 資料儲存模式（方案 B/A 切換）、外觀主題、強制更新快取與備份彈窗 ===================== */
 interface StorageSettingsModalProps {
   isOpen: boolean;
   trackCount: number;
   playlistCount: number;
+  storageMode: StorageSourceType;
+  remoteServerUrl: string;
+  themeMode: ThemeMode;
+  onChangeTheme: (theme: ThemeMode) => void;
+  onSwitchToLocalMode: () => Promise<void>;
+  onConnectRemoteServer: (url: string) => Promise<void>;
   onClose: () => void;
   onExportBackup: () => Promise<void>;
   onImportBackup: (file: File) => Promise<void>;
@@ -434,6 +469,12 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
   isOpen,
   trackCount,
   playlistCount,
+  storageMode,
+  remoteServerUrl,
+  themeMode,
+  onChangeTheme,
+  onSwitchToLocalMode,
+  onConnectRemoteServer,
   onClose,
   onExportBackup,
   onImportBackup,
@@ -442,38 +483,87 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
   onDeduplicateLibrary,
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [serverInput, setServerInput] = useState(remoteServerUrl || 'http://localhost:8000');
+  const [connecting, setConnecting] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) setConfirmClear(false);
-  }, [isOpen]);
+    if (isOpen) {
+      setConfirmClear(false);
+      setServerInput(remoteServerUrl || 'http://localhost:8000');
+    }
+  }, [isOpen, remoteServerUrl]);
 
   return (
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
-      title={`儲存模式與系統設定 (${APP_VERSION})`}
-      maxWidth="34rem"
+      title={`外觀主題、儲存模式與設定 (${APP_VERSION})`}
+      maxWidth="36rem"
     >
       <div className="form-stack">
-        <div className="mode-card is-current">
+        {/* 外觀主題切換（深海藍 / AMOLED 純黑省電 / 柔光淺色） */}
+        <div className="mode-card">
+          <div className="mode-card-header">
+            <Palette size={19} className="accent-icon" />
+            <strong>播放器外觀主題</strong>
+          </div>
+          <div className="preset-chip-row" style={{ marginBlockStart: '0.65rem' }}>
+            <button
+              type="button"
+              className={`pill-chip ${themeMode === 'midnight' ? 'is-active' : ''}`}
+              onClick={() => onChangeTheme('midnight')}
+            >
+              深海藍（預設）
+            </button>
+            <button
+              type="button"
+              className={`pill-chip ${themeMode === 'amoled' ? 'is-active' : ''}`}
+              onClick={() => onChangeTheme('amoled')}
+            >
+              純黑 AMOLED（手機省電）
+            </button>
+            <button
+              type="button"
+              className={`pill-chip ${themeMode === 'light' ? 'is-active' : ''}`}
+              onClick={() => onChangeTheme('light')}
+            >
+              柔光淺色模式
+            </button>
+          </div>
+        </div>
+
+        {/* 方案 B：純本機檔案儲存模式 */}
+        <div className={`mode-card ${storageMode === 'local' ? 'is-current' : ''}`}>
           <div className="mode-card-header">
             <HardDrive size={20} className="accent-icon" />
             <div>
-              <strong>目前啟用：方案 B — 純本機檔案儲存模式</strong>
-              <span className="status-pill">{APP_VERSION}</span>
+              <strong>方案 B — 純本機檔案儲存模式</strong>
+              {storageMode === 'local' && <span className="status-pill">使用中</span>}
             </div>
           </div>
           <p className="mode-card-desc">
-            已儲存 <strong>{trackCount}</strong> 首曲目與 <strong>{playlistCount}</strong> 個自訂歌單。電腦端採用免複製控制代碼直讀，手機端支援 <code>.zip</code> 整包與批次儲存。
+            已儲存 <strong>{trackCount}</strong> 首曲目與 <strong>{playlistCount}</strong> 個自訂歌單。免開伺服器、完全離線運作。
           </p>
           <div className="backup-btn-row">
-            <button type="button" className="btn btn-secondary" onClick={() => void onExportBackup()}>
-              <Download size={16} />
-              匯出歌單備份 (.json)
+            {storageMode !== 'local' && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={async () => {
+                  await onSwitchToLocalMode();
+                  onClose();
+                }}
+              >
+                切回純本機模式 (方案 B)
+              </button>
+            )}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void onExportBackup()}>
+              <Download size={15} />
+              匯出備份 (.json)
             </button>
-            <label className="btn btn-secondary file-label-btn">
-              <Upload size={16} />
-              匯入備份檔
+            <label className="btn btn-secondary btn-sm file-label-btn">
+              <Upload size={15} />
+              匯入備份
               <input
                 type="file"
                 accept="application/json,.json"
@@ -487,79 +577,113 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
             </label>
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-sm"
               disabled={trackCount <= 1}
               onClick={async () => {
                 await onDeduplicateLibrary();
                 onClose();
               }}
-              title="自動合併同名或 (1) 重複下載曲目，並保留所有自訂歌單順序"
             >
-              <Sparkles size={15} />
-              掃描並合併重複歌曲
+              <Sparkles size={14} />
+              掃描合併重複歌
             </button>
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-sm"
               onClick={() => void onForceRefreshApp()}
-              title="重新載入最新線上程式碼（不會刪除已匯入的歌曲與歌單）"
             >
-              <RefreshCw size={15} />
-              更新程式版本
+              <RefreshCw size={14} />
+              更新版本
             </button>
           </div>
         </div>
 
-        <div className="mode-card is-reserved">
+        {/* 方案 A：Python FastAPI 個人主機跨裝置串流同步模式 */}
+        <div className={`mode-card ${storageMode === 'remote' ? 'is-current' : ''}`}>
           <div className="mode-card-header">
-            <Cloud size={20} />
+            <Cloud size={20} className={storageMode === 'remote' ? 'accent-icon' : ''} />
             <div>
-              <strong>長期擴充預留：方案 A — 個人主機串流同步模式</strong>
-              <span className="status-pill status-pill--muted">架構已就緒</span>
+              <strong>方案 A — Python 個人主機跨裝置串流模式</strong>
+              <span
+                className={`status-pill ${storageMode === 'remote' ? '' : 'status-pill--muted'}`}
+              >
+                {storageMode === 'remote' ? '已連線' : '支援即時切換'}
+              </span>
             </div>
           </div>
           <p className="mode-card-desc">
-            底層已抽離 <code>IMusicRepository</code> 並內建 <code>RemoteStreamRepository</code> 串流轉接器，後續可無痛串接個人電腦主機跨裝置同步。
+            在電腦執行專案內的 <code>server/main.py</code> 後，輸入主機位址（如 Tailscale 內網 <code>http://100.78.245.89:8000</code>）即可讓電腦與手機共用同一份曲庫與自訂歌單！
           </p>
+          <form
+            className="quick-create-row"
+            style={{ marginBlockStart: '0.65rem' }}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!serverInput.trim()) return;
+              setConnecting(true);
+              try {
+                await onConnectRemoteServer(serverInput.trim());
+                onClose();
+              } finally {
+                setConnecting(false);
+              }
+            }}
+          >
+            <input
+              type="url"
+              placeholder="http://localhost:8000 或 http://100.x.x.x:8000"
+              value={serverInput}
+              onChange={(e) => setServerInput(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={connecting || !serverInput.trim()}
+            >
+              {connecting ? '連線中...' : '連線主機'}
+            </button>
+          </form>
         </div>
 
-        <div className="danger-zone">
-          {!confirmClear ? (
-            <button
-              type="button"
-              className="btn btn-danger-outline"
-              onClick={() => setConfirmClear(true)}
-              disabled={trackCount === 0 && playlistCount === 0}
-            >
-              <Trash2 size={16} />
-              清空本機所有匯入曲庫與歌單
-            </button>
-          ) : (
-            <div className="confirm-inline">
-              <span>確定要清空本機資料庫嗎？（不會刪除你硬碟／手機上的原始音檔）</span>
-              <div className="confirm-inline-btns">
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => setConfirmClear(false)}
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={async () => {
-                    await onClearAll();
-                    setConfirmClear(false);
-                    onClose();
-                  }}
-                >
-                  確定清空
-                </button>
+        {storageMode === 'local' && (
+          <div className="danger-zone">
+            {!confirmClear ? (
+              <button
+                type="button"
+                className="btn btn-danger-outline"
+                onClick={() => setConfirmClear(true)}
+                disabled={trackCount === 0 && playlistCount === 0}
+              >
+                <Trash2 size={16} />
+                清空本機所有匯入曲庫與歌單
+              </button>
+            ) : (
+              <div className="confirm-inline">
+                <span>確定要清空本機資料庫嗎？（不會刪除你硬碟／手機上的原始音檔）</span>
+                <div className="confirm-inline-btns">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => setConfirmClear(false)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={async () => {
+                      await onClearAll();
+                      setConfirmClear(false);
+                      onClose();
+                    }}
+                  >
+                    確定清空
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     </ModalDialog>
   );

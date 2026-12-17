@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import {
   ChevronDown,
+  FileText,
   Heart,
+  ListOrdered,
   ListPlus,
+  Moon,
   Pause,
   Play,
   Repeat,
@@ -12,9 +15,11 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Sliders,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AbLoopState, SleepTimerMode } from '../hooks/useAudioPlayer';
 import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, RepeatMode, Track } from '../types/music';
 import { formatDuration } from '../utils/formatters';
 import { ModalDialog } from './ModalDialog';
@@ -29,6 +34,12 @@ interface PlayerBarProps {
   isShuffle: boolean;
   volume: number;
   isMuted: boolean;
+  playbackRate: number;
+  eqEnabled: boolean;
+  abLoop: AbLoopState;
+  sleepTimerMode: SleepTimerMode;
+  sleepRemainingSec: number;
+  queueCount: number;
   onTogglePlayPause: () => void;
   onSeekTo: (sec: number) => void;
   onSeekBy: (deltaSec: number) => void;
@@ -40,6 +51,9 @@ interface PlayerBarProps {
   onToggleMute: () => void;
   onToggleFavorite?: (track: Track) => void;
   onAddToPlaylist?: (track: Track) => void;
+  onOpenLyrics?: () => void;
+  onOpenEqualizer?: () => void;
+  onOpenQueue?: () => void;
   onSelectArtist?: (artist: string) => void;
 }
 
@@ -58,6 +72,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   isShuffle,
   volume,
   isMuted,
+  playbackRate,
+  eqEnabled,
+  abLoop,
+  sleepTimerMode,
+  sleepRemainingSec,
+  queueCount,
   onTogglePlayPause,
   onSeekTo,
   onSeekBy,
@@ -69,9 +89,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleMute,
   onToggleFavorite,
   onAddToPlaylist,
+  onOpenLyrics,
+  onOpenEqualizer,
+  onOpenQueue,
   onSelectArtist,
 }) => {
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
+
+  const hasActiveAudioFx =
+    eqEnabled || playbackRate !== 1.0 || abLoop.a !== null || sleepTimerMode !== 'off';
 
   const effectiveDuration = duration > 0 ? duration : currentTrack?.duration || 0;
   const progressPercent =
@@ -265,8 +291,55 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             </div>
           </div>
 
-          {/* 右側：音量控制（桌面版顯示） */}
+          {/* 右側：進階工具（歌詞 / 等化器 / 佇列）與音量控制（桌面版顯示） */}
           <div className="player-volume desktop-only">
+            {sleepTimerMode !== 'off' && (
+              <button
+                type="button"
+                className="player-status-pill"
+                onClick={onOpenEqualizer}
+                title="睡眠定時器運作中，點擊調整"
+              >
+                <Moon size={12} />
+                <span>
+                  {sleepTimerMode === 'end_of_track'
+                    ? '本曲後停'
+                    : formatDuration(sleepRemainingSec)}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onOpenLyrics}
+              disabled={!currentTrack}
+              aria-label="開啟同步動態歌詞"
+              title="同步動態歌詞 (快捷鍵 L)"
+            >
+              <FileText size={17} />
+            </button>
+
+            <button
+              type="button"
+              className={`icon-btn ${hasActiveAudioFx ? 'is-highlighted' : ''}`}
+              onClick={onOpenEqualizer}
+              aria-label="等化器、倍速與睡眠定時"
+              title="10 段等化器 / 倍速 / 睡眠定時 / A-B 循環"
+            >
+              <Sliders size={17} />
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onOpenQueue}
+              aria-label="開啟待播佇列"
+              title={`待播佇列（共 ${queueCount} 首）`}
+            >
+              <ListOrdered size={17} />
+            </button>
+
             <button
               type="button"
               className="icon-btn"
@@ -450,6 +523,37 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 }
                 aria-label="音量大小"
               />
+            </div>
+
+            <div className="expanded-tools-row">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onOpenLyrics}
+              >
+                <FileText size={15} />
+                動態歌詞
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${hasActiveAudioFx ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={onOpenEqualizer}
+              >
+                <Sliders size={15} />
+                {sleepTimerMode === 'countdown'
+                  ? `定時 ${formatDuration(sleepRemainingSec)}`
+                  : playbackRate !== 1.0
+                    ? `音效 (${playbackRate}x)`
+                    : '音效／定時'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onOpenQueue}
+              >
+                <ListOrdered size={15} />
+                待播佇列
+              </button>
             </div>
 
             <button
