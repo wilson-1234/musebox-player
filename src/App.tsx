@@ -73,6 +73,11 @@ import { splitCreators } from './utils/classifier';
 import { createDemoAudioFiles } from './utils/demoTracks';
 import { buildShuffledOrder, filterTracksByQuery, sortTracks } from './utils/sorter';
 import { mountZipAudioArchiveFast } from './utils/zipExtractor';
+import {
+  applyDynamicPalette,
+  buildDynamicPaletteFromSeed,
+  extractDynamicPaletteFromCover,
+} from './utils/colorExtractor';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -99,6 +104,10 @@ export const App: React.FC = () => {
       ? saved
       : 'daylight';
   });
+
+  const [dynamicAccentEnabled, setDynamicAccentEnabled] = useState<boolean>(
+    () => localStorage.getItem('musebox_dynamic_accent') !== 'false'
+  );
 
   const [tracks, setTracks] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -312,6 +321,33 @@ export const App: React.FC = () => {
     onPlaybackError: handlePlaybackError,
     onSleepTimerTriggered: handleSleepTimerTriggered,
   });
+
+  // 隨專輯封面動態取色 (v1.12)：有內嵌封面時即時萃取真實封面主色，無封面時自動呼應漸層封面主色
+  useEffect(() => {
+    localStorage.setItem('musebox_dynamic_accent', String(dynamicAccentEnabled));
+    const track = player.currentTrack;
+    if (!dynamicAccentEnabled || !track) {
+      applyDynamicPalette(null);
+      return;
+    }
+
+    const fallbackPalette = buildDynamicPaletteFromSeed(`${track.artist}-${track.title}`);
+    if (!track.coverDataUrl) {
+      applyDynamicPalette(fallbackPalette);
+      return;
+    }
+
+    let cancelled = false;
+    void extractDynamicPaletteFromCover(track.coverDataUrl).then((palette) => {
+      if (!cancelled) {
+        applyDynamicPalette(palette ?? fallbackPalette);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dynamicAccentEnabled, player.currentTrack]);
 
   // 電腦端擴充快捷鍵：A 加入歌單、L 動態歌詞、Q 待播佇列
   useEffect(() => {
@@ -1895,6 +1931,8 @@ export const App: React.FC = () => {
         remoteServerUrl={remoteServerUrl}
         themeMode={themeMode}
         onChangeTheme={setThemeMode}
+        dynamicAccentEnabled={dynamicAccentEnabled}
+        onToggleDynamicAccent={() => setDynamicAccentEnabled((prev) => !prev)}
         onSwitchToLocalMode={handleSwitchToLocalMode}
         onConnectRemoteServer={handleConnectRemoteServer}
         onClose={() => setSettingsOpen(false)}

@@ -36,9 +36,13 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       const gap = 3;
       const barWidth = Math.max(2, (width - gap * (barCount - 1)) / barCount);
 
+      const rootStyle = getComputedStyle(document.documentElement);
+      const accentColor = rootStyle.getPropertyValue('--accent').trim() || '#4f46e5';
+      const accentPink = rootStyle.getPropertyValue('--accent-pink').trim() || '#ec4899';
+
       const grad = ctx.createLinearGradient(0, h, 0, 0);
-      grad.addColorStop(0, '#6366f1');
-      grad.addColorStop(1, '#ec4899');
+      grad.addColorStop(0, accentColor);
+      grad.addColorStop(1, accentPink);
       ctx.fillStyle = grad;
 
       for (let i = 0; i < barCount; i++) {

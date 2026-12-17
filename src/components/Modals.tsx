@@ -25,7 +25,7 @@ import {
 } from '../types/music';
 import { ModalDialog } from './ModalDialog';
 
-export const APP_VERSION = 'v1.11';
+export const APP_VERSION = 'v1.12';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
@@ -455,6 +455,8 @@ interface StorageSettingsModalProps {
   remoteServerUrl: string;
   themeMode: ThemeMode;
   onChangeTheme: (theme: ThemeMode) => void;
+  dynamicAccentEnabled: boolean;
+  onToggleDynamicAccent: () => void;
   onSwitchToLocalMode: () => Promise<void>;
   onConnectRemoteServer: (url: string) => Promise<void>;
   onClose: () => void;
@@ -473,6 +475,8 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
   remoteServerUrl,
   themeMode,
   onChangeTheme,
+  dynamicAccentEnabled,
+  onToggleDynamicAccent,
   onSwitchToLocalMode,
   onConnectRemoteServer,
   onClose,
@@ -535,6 +539,20 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
               onClick={() => onChangeTheme('sakura')}
             >
               🌸 櫻花柔粉（日系粉彩）
+            </button>
+          </div>
+          <div className="dynamic-accent-toggle-row">
+            <div className="dynamic-accent-toggle-text">
+              <strong>🎨 隨專輯封面動態取色</strong>
+              <span>播放含專輯封面的歌曲時，播放列、進度條與展開頁自動染上封面柔光主色</span>
+            </div>
+            <button
+              type="button"
+              className={`pill-chip ${dynamicAccentEnabled ? 'is-active' : ''}`}
+              onClick={onToggleDynamicAccent}
+              aria-pressed={dynamicAccentEnabled}
+            >
+              {dynamicAccentEnabled ? '已開啟' : '已關閉'}
             </button>
           </div>
         </div>

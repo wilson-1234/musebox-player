@@ -2163,3 +2163,74 @@ dialog::backdrop {
   color: var(--text-muted);
   flex-shrink: 0;
 }
+
+/* ===================== v1.12 隨專輯封面動態取色 (Dynamic Accent) ===================== */
+:root[data-dynamic-accent='active'] {
+  --accent: var(--dynamic-accent);
+  --accent-hover: var(--dynamic-accent-hover);
+  --accent-soft: var(--dynamic-accent-soft);
+  --bg-active: var(--dynamic-bg-active);
+}
+
+.player-bar {
+  transition:
+    background 0.45s ease,
+    border-color 0.45s ease,
+    box-shadow 0.45s ease;
+}
+
+:root[data-dynamic-accent='active'] .player-bar {
+  background: linear-gradient(
+    95deg,
+    var(--dynamic-bar-tint) 0%,
+    var(--bg-surface) 48%,
+    var(--dynamic-bar-tint) 100%
+  );
+  border-block-start-color: color-mix(in srgb, var(--dynamic-accent) 26%, var(--border-subtle));
+  box-shadow: 0 -6px 26px color-mix(in srgb, var(--dynamic-glow) 45%, transparent);
+}
+
+:root[data-dynamic-accent='active'] .expanded-player {
+  background: radial-gradient(
+    circle at 50% 16%,
+    var(--dynamic-glow) 0%,
+    var(--dynamic-bar-tint) 38%,
+    transparent 74%
+  );
+  border-radius: var(--radius-md);
+  padding: 0.35rem 0.25rem;
+  transition: background 0.45s ease;
+}
+
+:root[data-dynamic-accent='active'] .expanded-cover-wrap .track-cover {
+  box-shadow: 0 18px 42px var(--dynamic-glow);
+  transition: box-shadow 0.45s ease;
+}
+
+.dynamic-accent-toggle-row {
+  display: flex;
+  align-items: safe center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block-start: 0.85rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.dynamic-accent-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  min-inline-size: 0;
+}
+
+.dynamic-accent-toggle-text strong {
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.dynamic-accent-toggle-text span {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
