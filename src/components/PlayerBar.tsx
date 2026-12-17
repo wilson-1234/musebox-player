@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ChevronDown,
   Heart,
+  ListPlus,
   Pause,
   Play,
   Repeat,
@@ -38,6 +39,7 @@ interface PlayerBarProps {
   onVolumeChange: (val: number) => void;
   onToggleMute: () => void;
   onToggleFavorite?: (track: Track) => void;
+  onAddToPlaylist?: (track: Track) => void;
   onSelectArtist?: (artist: string) => void;
 }
 
@@ -66,6 +68,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onVolumeChange,
   onToggleMute,
   onToggleFavorite,
+  onAddToPlaylist,
   onSelectArtist,
 }) => {
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
@@ -136,16 +139,31 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               )}
             </div>
 
-            {currentTrack && onToggleFavorite && (
-              <button
-                type="button"
-                className={`icon-btn fav-btn desktop-only ${currentTrack.isFavorite ? 'is-active' : ''}`}
-                onClick={() => onToggleFavorite(currentTrack)}
-                aria-label={currentTrack.isFavorite ? '取消最愛' : '加入最愛'}
-                title={currentTrack.isFavorite ? '取消最愛' : '加入最愛'}
-              >
-                <Heart size={18} fill={currentTrack.isFavorite ? 'currentColor' : 'none'} />
-              </button>
+            {currentTrack && (
+              <div className="player-quick-actions desktop-only">
+                {onToggleFavorite && (
+                  <button
+                    type="button"
+                    className={`icon-btn fav-btn ${currentTrack.isFavorite ? 'is-active' : ''}`}
+                    onClick={() => onToggleFavorite(currentTrack)}
+                    aria-label={currentTrack.isFavorite ? '取消最愛' : '加入最愛'}
+                    title={currentTrack.isFavorite ? '取消最愛' : '加入最愛'}
+                  >
+                    <Heart size={18} fill={currentTrack.isFavorite ? 'currentColor' : 'none'} />
+                  </button>
+                )}
+                {onAddToPlaylist && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => onAddToPlaylist(currentTrack)}
+                    aria-label="將目前播放歌曲加入歌單"
+                    title="新增至歌單 (快捷鍵 A)"
+                  >
+                    <ListPlus size={18} />
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -300,16 +318,29 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   </span>
                 </p>
               </div>
-              {onToggleFavorite && (
-                <button
-                  type="button"
-                  className={`icon-btn fav-btn ${currentTrack.isFavorite ? 'is-active' : ''}`}
-                  onClick={() => onToggleFavorite(currentTrack)}
-                  aria-label={currentTrack.isFavorite ? '取消最愛' : '加入最愛'}
-                >
-                  <Heart size={22} fill={currentTrack.isFavorite ? 'currentColor' : 'none'} />
-                </button>
-              )}
+              <div className="expanded-meta-actions">
+                {onAddToPlaylist && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => onAddToPlaylist(currentTrack)}
+                    aria-label="將目前播放歌曲加入歌單"
+                    title="新增至歌單"
+                  >
+                    <ListPlus size={22} />
+                  </button>
+                )}
+                {onToggleFavorite && (
+                  <button
+                    type="button"
+                    className={`icon-btn fav-btn ${currentTrack.isFavorite ? 'is-active' : ''}`}
+                    onClick={() => onToggleFavorite(currentTrack)}
+                    aria-label={currentTrack.isFavorite ? '取消最愛' : '加入最愛'}
+                  >
+                    <Heart size={22} fill={currentTrack.isFavorite ? 'currentColor' : 'none'} />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="expanded-timeline">

@@ -207,6 +207,27 @@ export const App: React.FC = () => {
     onTrackSourceMissing: handleTrackSourceMissing,
   });
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.code === 'KeyA' && !e.ctrlKey && !e.metaKey && !e.altKey && player.currentTrack) {
+        e.preventDefault();
+        setAddingTrackToPlaylist(player.currentTrack);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [player.currentTrack]);
+
   const switchTab = useCallback(
     (nextTab: NavigationTab) => {
       setActiveTab(nextTab);
@@ -1326,6 +1347,7 @@ export const App: React.FC = () => {
         onVolumeChange={player.setVolume}
         onToggleMute={player.toggleMute}
         onToggleFavorite={(t) => void handleToggleFavorite(t)}
+        onAddToPlaylist={(t) => setAddingTrackToPlaylist(t)}
         onSelectArtist={(artist) => switchTab({ kind: 'artists', selectedArtist: artist })}
       />
 
