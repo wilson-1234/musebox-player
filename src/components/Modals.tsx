@@ -1,7 +1,92 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Cloud, Download, HardDrive, Plus, Trash2, Upload } from 'lucide-react';
+import {
+  Check,
+  Cloud,
+  Download,
+  FileAudio,
+  Files,
+  FolderOpen,
+  HardDrive,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { LANGUAGE_LABELS, Playlist, SongLanguage, Track } from '../types/music';
 import { ModalDialog } from './ModalDialog';
+
+/* ===================== 0. 跨平台（特別優化 Android 大量選檔）匯入選單彈窗 ===================== */
+interface BulkImportModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onPickFolder: () => void;
+  onPickBatchFilesSystemManager: () => void;
+  onPickAudioFilesStandard: () => void;
+}
+
+export const BulkImportModal: React.FC<BulkImportModalProps> = ({
+  isOpen,
+  onClose,
+  onPickFolder,
+  onPickBatchFilesSystemManager,
+  onPickAudioFilesStandard,
+}) => {
+  return (
+    <ModalDialog isOpen={isOpen} onClose={onClose} title="匯入本機音樂檔案" maxWidth="28rem">
+      <div className="form-stack">
+        <button
+          type="button"
+          className="import-option-card is-recommended"
+          onClick={() => {
+            onClose();
+            onPickFolder();
+          }}
+        >
+          <FolderOpen size={24} className="accent-icon" />
+          <div>
+            <div className="import-option-title">
+              匯入整個音樂資料夾 <span className="status-pill">大量匯入最推薦</span>
+            </div>
+            <p className="import-option-desc">
+              直接選取手機或電腦的 Music 資料夾，系統會自動掃描裡面所有子資料夾並一次匯入數百首音檔。
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className="import-option-card"
+          onClick={() => {
+            onClose();
+            onPickBatchFilesSystemManager();
+          }}
+        >
+          <Files size={24} className="accent-icon" />
+          <div>
+            <div className="import-option-title">開啟系統「檔案管理員」批次全選</div>
+            <p className="import-option-desc">
+              避開部分 Android 手機內建單曲鈴聲選擇器限制：進入資料夾後<strong>長按任一首歌 ➔ 點右上角「全選」</strong>即可一次勾選大量檔案（非音檔會自動略過）。
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className="import-option-card"
+          onClick={() => {
+            onClose();
+            onPickAudioFilesStandard();
+          }}
+        >
+          <FileAudio size={24} />
+          <div>
+            <div className="import-option-title">一般音訊選擇器（適合挑選少數幾首）</div>
+            <p className="import-option-desc">開啟預設音訊清單挑選單首或數首歌曲。</p>
+          </div>
+        </button>
+      </div>
+    </ModalDialog>
+  );
+};
 
 /* ===================== 1. 編輯歌曲創作者與語言分類彈窗 ===================== */
 interface TrackEditModalProps {

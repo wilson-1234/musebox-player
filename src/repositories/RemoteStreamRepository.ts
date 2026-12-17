@@ -51,7 +51,7 @@ export class RemoteStreamRepository implements IMusicRepository {
       }
       onProgress?.(i + 1, files.length);
     }
-    return { added, skipped: files.length - added.length };
+    return { added, skipped: 0, failed: files.length - added.length };
   }
 
   async getTrackAudioUrl(trackId: string): Promise<string | null> {

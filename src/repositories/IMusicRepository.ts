@@ -7,6 +7,7 @@ export type TrackEditablePatch = Partial<
     | 'artist'
     | 'album'
     | 'language'
+    | 'duration'
     | 'isFavorite'
     | 'playCount'
     | 'lastPlayedAt'
@@ -18,6 +19,7 @@ export type TrackEditablePatch = Partial<
 export interface ImportResult {
   added: Track[];
   skipped: number;
+  failed: number;
 }
 
 /**

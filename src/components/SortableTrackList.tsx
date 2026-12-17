@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   DndContext,
   DragEndEvent,
@@ -24,12 +24,14 @@ import {
   GripVertical,
   Heart,
   ListPlus,
+  MoreVertical,
   Pause,
   Play,
   Trash2,
 } from 'lucide-react';
 import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, Track } from '../types/music';
 import { formatDate, formatDuration } from '../utils/formatters';
+import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
 
 interface SortableTrackListProps {
@@ -64,6 +66,7 @@ interface RowProps {
   onAddToPlaylist: () => void;
   onEditTrack: () => void;
   onRemoveTrack: () => void;
+  onOpenMobileMenu: () => void;
   onSelectArtist?: (artist: string) => void;
 }
 
@@ -81,6 +84,7 @@ const SortableTrackRow: React.FC<RowProps> = ({
   onAddToPlaylist,
   onEditTrack,
   onRemoveTrack,
+  onOpenMobileMenu,
   onSelectArtist,
 }) => {
   const {
@@ -165,6 +169,9 @@ const SortableTrackRow: React.FC<RowProps> = ({
             >
               {track.artist}
             </button>
+            {track.duration > 0 && (
+              <span className="mobile-duration-hint">· {formatDuration(track.duration)}</span>
+            )}
             <span className="meta-dot">·</span>
             <span className="track-album-inline" title={track.album}>
               {track.album}
@@ -173,18 +180,20 @@ const SortableTrackRow: React.FC<RowProps> = ({
         </div>
       </div>
 
-      {/* 檔案建立/修改日期（寬容器自動顯示） */}
+      {/* 檔案建立/修改日期（寬容器顯示） */}
       <div className="track-col-date" title={`檔案日期：${formatDate(track.fileDate)}`}>
         {formatDate(track.fileDate)}
       </div>
 
       {/* 歌曲長度 */}
-      <div className="track-col-duration">{formatDuration(track.duration)}</div>
+      <div className="track-col-duration">
+        {track.duration > 0 ? formatDuration(track.duration) : '--:--'}
+      </div>
 
-      {/* 操作按鈕群 */}
+      {/* 操作按鈕群：寬版直接展開，窄螢幕手機收合為「最愛 + ⋮ 選單」避免右側被切掉 */}
       <div className="track-col-actions">
         {allowCustomReorder && onMoveStep && (
-          <div className="reorder-step-btns">
+          <div className="reorder-step-btns wide-row-action">
             <button
               type="button"
               className="icon-btn icon-btn--sm"
@@ -220,7 +229,7 @@ const SortableTrackRow: React.FC<RowProps> = ({
 
         <button
           type="button"
-          className="icon-btn icon-btn--sm"
+          className="icon-btn icon-btn--sm wide-row-action"
           onClick={onAddToPlaylist}
           aria-label="加入歌單"
           title="加入自訂歌單"
@@ -230,7 +239,7 @@ const SortableTrackRow: React.FC<RowProps> = ({
 
         <button
           type="button"
-          className="icon-btn icon-btn--sm"
+          className="icon-btn icon-btn--sm wide-row-action"
           onClick={onEditTrack}
           aria-label="編輯創作者與語言分類"
           title="編輯歌名／創作者／語言分類"
@@ -240,12 +249,22 @@ const SortableTrackRow: React.FC<RowProps> = ({
 
         <button
           type="button"
-          className="icon-btn icon-btn--sm danger-hover"
+          className="icon-btn icon-btn--sm danger-hover wide-row-action"
           onClick={onRemoveTrack}
           aria-label={isInsidePlaylist ? '從此歌單移除' : '從曲庫刪除此歌'}
           title={isInsidePlaylist ? '從此歌單移除' : '從曲庫刪除此歌'}
         >
           <Trash2 size={15} />
+        </button>
+
+        {/* 窄螢幕專用「⋮」操作選單按鈕 */}
+        <button
+          type="button"
+          className="icon-btn icon-btn--sm compact-row-menu-btn"
+          onClick={onOpenMobileMenu}
+          aria-label={`更多操作：${track.title}`}
+        >
+          <MoreVertical size={17} />
         </button>
       </div>
     </div>
@@ -267,9 +286,11 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
   onRemoveTrack,
   onSelectArtist,
 }) => {
+  const [menuTrackId, setMenuTrackId] = useState<string | null>(null);
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 120, tolerance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 140, tolerance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
@@ -299,6 +320,9 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
     );
     onReorder(reordered);
   };
+
+  const menuTrackIndex = menuTrackId ? tracks.findIndex((t) => t.id === menuTrackId) : -1;
+  const menuTrack = menuTrackIndex >= 0 ? tracks[menuTrackIndex] : null;
 
   return (
     <div className="track-list-container">
@@ -346,6 +370,7 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                   onAddToPlaylist={() => onAddToPlaylist(track)}
                   onEditTrack={() => onEditTrack(track)}
                   onRemoveTrack={() => onRemoveTrack(track)}
+                  onOpenMobileMenu={() => setMenuTrackId(track.id)}
                   onSelectArtist={onSelectArtist}
                 />
               );
@@ -353,6 +378,89 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
           </div>
         </SortableContext>
       </DndContext>
+
+      {/* 手機窄螢幕單曲大按鈕操作選單 */}
+      <ModalDialog
+        isOpen={Boolean(menuTrack)}
+        onClose={() => setMenuTrackId(null)}
+        title={menuTrack ? menuTrack.title : '歌曲操作'}
+        maxWidth="24rem"
+      >
+        {menuTrack && (
+          <div className="action-sheet-list">
+            <p className="action-sheet-sub">
+              {menuTrack.artist} · {LANGUAGE_LABELS[menuTrack.language]} · 檔案日期{' '}
+              {formatDate(menuTrack.fileDate)}
+            </p>
+
+            <button
+              type="button"
+              className="action-sheet-btn"
+              onClick={() => {
+                const target = menuTrack;
+                setMenuTrackId(null);
+                onAddToPlaylist(target);
+              }}
+            >
+              <ListPlus size={18} />
+              <span>加入自訂歌單</span>
+            </button>
+
+            <button
+              type="button"
+              className="action-sheet-btn"
+              onClick={() => {
+                const target = menuTrack;
+                setMenuTrackId(null);
+                onEditTrack(target);
+              }}
+            >
+              <Edit3 size={18} />
+              <span>編輯歌名／創作者／語言分類</span>
+            </button>
+
+            {allowCustomReorder && (
+              <>
+                <button
+                  type="button"
+                  className="action-sheet-btn"
+                  disabled={menuTrackIndex <= 0}
+                  onClick={() => {
+                    handleMoveStep(menuTrackIndex, -1);
+                  }}
+                >
+                  <ArrowUp size={18} />
+                  <span>在歌單中上移一首</span>
+                </button>
+                <button
+                  type="button"
+                  className="action-sheet-btn"
+                  disabled={menuTrackIndex >= tracks.length - 1}
+                  onClick={() => {
+                    handleMoveStep(menuTrackIndex, 1);
+                  }}
+                >
+                  <ArrowDown size={18} />
+                  <span>在歌單中下移一首</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              className="action-sheet-btn action-sheet-btn--danger"
+              onClick={() => {
+                const target = menuTrack;
+                setMenuTrackId(null);
+                onRemoveTrack(target);
+              }}
+            >
+              <Trash2 size={18} />
+              <span>{isInsidePlaylist ? '從此歌單移除' : '從本機曲庫刪除此歌'}</span>
+            </button>
+          </div>
+        )}
+      </ModalDialog>
     </div>
   );
 };

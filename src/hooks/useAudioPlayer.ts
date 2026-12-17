@@ -7,12 +7,14 @@ interface UseAudioPlayerOptions {
   repository: IMusicRepository;
   allTracks: Track[];
   onTrackPlayed?: (trackId: string) => void;
+  onDurationResolved?: (trackId: string, durationSec: number) => void;
 }
 
 export function useAudioPlayer({
   repository,
   allTracks,
   onTrackPlayed,
+  onDurationResolved,
 }: UseAudioPlayerOptions) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
@@ -283,6 +285,9 @@ export function useAudioPlayer({
     const handleLoadedMetadata = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
+        if (currentTrackId && (!currentTrack?.duration || currentTrack.duration <= 0)) {
+          onDurationResolved?.(currentTrackId, audio.duration);
+        }
       }
     };
     const handlePlay = () => setIsPlaying(true);
@@ -302,7 +307,7 @@ export function useAudioPlayer({
       audio.removeEventListener('pause', handlePause);
       audio.removeEventListener('ended', handleEnded);
     };
-  }, [playNext]);
+  }, [currentTrack?.duration, currentTrackId, onDurationResolved, playNext]);
 
   // 綁定 Media Session API：支援 Android 鎖定畫面 / 通知列 / 藍牙耳機與 Windows 媒體鍵
   useEffect(() => {

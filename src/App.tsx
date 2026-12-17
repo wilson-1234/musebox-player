@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   AddToPlaylistModal,
+  BulkImportModal,
   PlaylistFormModal,
   StorageSettingsModal,
   TrackEditModal,
@@ -41,6 +42,7 @@ import {
   SortOrder,
   Track,
 } from './types/music';
+import { pickDirectoryAudioFiles } from './utils/audioParser';
 import { splitCreators } from './utils/classifier';
 import { createDemoAudioFiles } from './utils/demoTracks';
 import { formatDuration } from './utils/formatters';
@@ -71,17 +73,19 @@ export const App: React.FC = () => {
   const [isDragOverWindow, setIsDragOverWindow] = useState(false);
 
   // 彈窗狀態
+  const [bulkImportModalOpen, setBulkImportModalOpen] = useState(false);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [renamingPlaylist, setRenamingPlaylist] = useState<Playlist | null>(null);
   const [addingTrackToPlaylist, setAddingTrackToPlaylist] = useState<Track | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // PWA 安裝提示事件 (Windows Edge/Chrome & Android Chrome)
+  // PWA 安裝提示事件
   const [installPromptEvent, setInstallPromptEvent] =
     useState<BeforeInstallPromptEvent | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const systemBatchFileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -90,7 +94,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!toastMsg) return;
-    const t = window.setTimeout(() => setToastMsg(null), 3200);
+    const t = window.setTimeout(() => setToastMsg(null), 3600);
     return () => window.clearTimeout(t);
   }, [toastMsg]);
 
@@ -109,7 +113,6 @@ export const App: React.FC = () => {
     void reloadData();
   }, [reloadData]);
 
-  // 監聽 PWA 安裝事件
   useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
@@ -136,13 +139,20 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const handleDurationResolved = useCallback(async (trackId: string, durationSec: number) => {
+    setTracks((prev) =>
+      prev.map((t) => (t.id === trackId ? { ...t, duration: durationSec } : t))
+    );
+    await repository.updateTrackMetadata(trackId, { duration: durationSec });
+  }, []);
+
   const player = useAudioPlayer({
     repository,
     allTracks: tracks,
     onTrackPlayed: (id) => void handleTrackPlayed(id),
+    onDurationResolved: (id, dur) => void handleDurationResolved(id, dur),
   });
 
-  // 切換至自訂歌單時，預設自動切為「自訂歌單順序 (custom)」；離開歌單則切回屬性排序
   const switchTab = useCallback(
     (nextTab: NavigationTab) => {
       setActiveTab(nextTab);
@@ -157,27 +167,31 @@ export const App: React.FC = () => {
     [sortField]
   );
 
-  // 檔案匯入處理
+  // 安全批次檔案匯入（確保所有檔案實體化完成後才重設 input value）
   const handleImportFiles = useCallback(
-    async (fileList: FileList | File[]) => {
-      const arr = Array.from(fileList);
-      if (arr.length === 0) return;
+    async (files: File[]) => {
+      if (files.length === 0) return;
 
-      setImportProgress({ done: 0, total: arr.length });
+      setImportProgress({ done: 0, total: files.length });
       try {
-        const result = await repository.importFiles(arr, (done, total) => {
+        const result = await repository.importFiles(files, (done, total) => {
           setImportProgress({ done, total });
         });
         await reloadData();
         if (result.added.length > 0) {
+          const extra = [
+            result.skipped > 0 ? `略過 ${result.skipped} 首重複` : '',
+            result.failed > 0 ? `${result.failed} 首格式不支援` : '',
+          ]
+            .filter(Boolean)
+            .join('、');
           showToast(
-            `成功匯入 ${result.added.length} 首音檔（已完成創作者與語言智慧分類）` +
-              (result.skipped > 0 ? `，略過 ${result.skipped} 首重複檔案` : '')
+            `成功匯入 ${result.added.length} 首音檔！` + (extra ? `（${extra}）` : '')
           );
         } else if (result.skipped > 0) {
           showToast(`所選的 ${result.skipped} 首音檔皆已在曲庫中`);
         } else {
-          showToast('未偵測到支援的音訊檔案');
+          showToast('所選項目中未偵測到可播放的音訊檔案');
         }
       } finally {
         setImportProgress(null);
@@ -186,12 +200,32 @@ export const App: React.FC = () => {
     [reloadData, showToast]
   );
 
+  // 優先使用現代 showDirectoryPicker 遞迴掃描資料夾，不支援時自動退回 webkitdirectory
+  const handlePickDirectory = useCallback(async () => {
+    try {
+      const picked = await pickDirectoryAudioFiles();
+      if (picked !== null) {
+        if (picked.length === 0) {
+          showToast('該資料夾內沒有找到支援的音樂檔案');
+          return;
+        }
+        await handleImportFiles(picked);
+        return;
+      }
+    } catch (err) {
+      // 使用者主動取消選取資料夾時直接結束，不彈出備援視窗
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+    }
+    folderInputRef.current?.click();
+  }, [handleImportFiles, showToast]);
+
   const handleLoadDemoTracks = useCallback(async () => {
     const demoFiles = createDemoAudioFiles();
     await handleImportFiles(demoFiles);
   }, [handleImportFiles]);
 
-  // 取得目前檢視下的原始曲目集合
   const activePlaylist = useMemo(() => {
     if (activeTab.kind !== 'playlist') return null;
     return playlists.find((p) => p.id === activeTab.playlistId) ?? null;
@@ -227,7 +261,6 @@ export const App: React.FC = () => {
     return sortTracks(filtered, sortField, sortOrder);
   }, [baseViewTracks, searchQuery, sortField, sortOrder]);
 
-  // 是否允許在目前列表直接拖曳改順序（位於自訂歌單、自訂排序模式且無搜尋過濾時）
   const canCustomReorder =
     activeTab.kind === 'playlist' &&
     Boolean(activePlaylist) &&
@@ -235,7 +268,6 @@ export const App: React.FC = () => {
     sortOrder === 'asc' &&
     !searchQuery.trim();
 
-  // 自訂歌單拖曳重新排序儲存
   const handleReorderPlaylistTracks = useCallback(
     async (newTrackIds: string[]) => {
       if (!activePlaylist) return;
@@ -251,11 +283,9 @@ export const App: React.FC = () => {
     [activePlaylist, player]
   );
 
-  // 若在歌單內套用了其他排序（例如依名稱或日期），可一鍵將該排序存為新的自訂順序
   const handleApplyCurrentSortToPlaylist = useCallback(async () => {
     if (!activePlaylist) return;
     const newOrderIds = displayedTracks.map((t) => t.id);
-    // 保留未顯示於搜尋結果的曲目於末尾
     const missingIds = activePlaylist.trackIds.filter((id) => !newOrderIds.includes(id));
     const merged = [...newOrderIds, ...missingIds];
     await handleReorderPlaylistTracks(merged);
@@ -381,7 +411,6 @@ export const App: React.FC = () => {
     [activePlaylist, activeTab.kind, handleToggleTrackInPlaylist, reloadData, showToast]
   );
 
-  // 備份匯出與匯入
   const handleExportBackup = useCallback(async () => {
     const json = await repository.exportBackupJson();
     const blob = new Blob([json], { type: 'application/json' });
@@ -410,7 +439,6 @@ export const App: React.FC = () => {
     [reloadData, showToast]
   );
 
-  // 計算標題與麵包屑
   const viewHeaderInfo = useMemo(() => {
     switch (activeTab.kind) {
       case 'all':
@@ -449,7 +477,7 @@ export const App: React.FC = () => {
           title: activePlaylist?.name ?? '自訂歌單',
           subtitle:
             activePlaylist?.description ||
-            `自訂順序歌單 · ${baseViewTracks.length} 首歌曲（可直接拖曳或按上下鍵調整順序）`,
+            `自訂順序歌單 · ${baseViewTracks.length} 首歌曲（按住手把拖曳或點「⋮」調整順序）`,
         };
     }
   }, [activePlaylist, activeTab, baseViewTracks.length, tracks.length]);
@@ -462,6 +490,24 @@ export const App: React.FC = () => {
     () => displayedTracks.reduce((sum, t) => sum + t.duration, 0),
     [displayedTracks]
   );
+
+  // 共用安全 input onChange 處理器（必須等匯入讀取完畢後才清空 value，否則 Android File 控制代碼會提早失效）
+  const onFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
+    const picked = inputEl.files ? Array.from(inputEl.files) : [];
+    try {
+      if (picked.length > 0) {
+        await handleImportFiles(picked);
+      }
+    } finally {
+      inputEl.value = '';
+    }
+  };
+
+  const importPercent =
+    importProgress && importProgress.total > 0
+      ? Math.round((importProgress.done / importProgress.total) * 100)
+      : 0;
 
   return (
     <div
@@ -479,11 +525,10 @@ export const App: React.FC = () => {
         e.preventDefault();
         setIsDragOverWindow(false);
         if (e.dataTransfer.files?.length) {
-          void handleImportFiles(e.dataTransfer.files);
+          void handleImportFiles(Array.from(e.dataTransfer.files));
         }
       }}
     >
-      {/* 拖放音檔全畫面提示層 */}
       {isDragOverWindow && (
         <div className="dropzone-overlay">
           <div className="dropzone-box">
@@ -494,28 +539,33 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* 隱藏的檔案與資料夾選擇器 */}
+      {/* 1. 標準音訊選擇器 */}
       <input
-        ref={fileInputRef}
+        ref={audioFileInputRef}
         type="file"
-        accept="audio/*,.mp3,.flac,.wav,.m4a,.aac,.ogg,.opus,.webm"
+        accept="audio/*"
         multiple
         hidden
-        onChange={(e) => {
-          if (e.target.files) void handleImportFiles(e.target.files);
-          e.currentTarget.value = '';
-        }}
+        onChange={(e) => void onFileInputChange(e)}
       />
+
+      {/* 2. 系統檔案管理員通用多選器（不設 accept 以避開 Android 單選鈴聲選擇器，支援長按全選數百首歌） */}
+      <input
+        ref={systemBatchFileInputRef}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => void onFileInputChange(e)}
+      />
+
+      {/* 3. 傳統資料夾選擇器備援 */}
       <input
         ref={folderInputRef}
         type="file"
         multiple
         hidden
         {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
-        onChange={(e) => {
-          if (e.target.files) void handleImportFiles(e.target.files);
-          e.currentTarget.value = '';
-        }}
+        onChange={(e) => void onFileInputChange(e)}
       />
 
       {/* 左側導覽側邊欄 (Windows 桌面版常駐) */}
@@ -526,7 +576,7 @@ export const App: React.FC = () => {
           </div>
           <div>
             <div className="brand-name">MuseBox</div>
-            <div className="brand-tag">個人本機音樂播放器</div>
+            <div className="brand-tag">個人本機離線音樂播放器</div>
           </div>
         </div>
 
@@ -625,7 +675,7 @@ export const App: React.FC = () => {
               }}
             >
               <Download size={16} />
-              安裝為獨立桌面/手機 App
+              安裝為獨立離線 App
             </button>
           )}
           <button
@@ -641,13 +691,13 @@ export const App: React.FC = () => {
 
       {/* 主內容區 */}
       <main className="app-main">
-        {/* 頂部工具與匯入列 */}
+        {/* 頂部搜尋與匯入列（自適應窄螢幕，絕不溢出邊界） */}
         <header className="top-bar">
           <div className="search-box">
-            <Search size={17} className="search-icon" />
+            <Search size={16} className="search-icon" />
             <input
               type="search"
-              placeholder="搜尋歌名、創作者、專輯或語言（如：日語、周杰倫）..."
+              placeholder="搜尋歌名、創作者、語言..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="搜尋音樂庫"
@@ -655,20 +705,21 @@ export const App: React.FC = () => {
           </div>
 
           <div className="import-actions">
+            {/* 手機與電腦通用的匯入音樂主按鈕（開啟支援大量匯入的 3 模式選單） */}
             <button
               type="button"
-              className="btn btn-primary"
-              onClick={() => fileInputRef.current?.click()}
+              className="btn btn-primary btn-compact-mobile"
+              onClick={() => setBulkImportModalOpen(true)}
             >
-              <FileAudio size={17} />
-              <span>匯入音檔</span>
+              <Plus size={17} />
+              <span>匯入音樂</span>
             </button>
 
             <button
               type="button"
               className="btn btn-secondary desktop-only"
-              onClick={() => folderInputRef.current?.click()}
-              title="一次選取電腦整個音樂資料夾"
+              onClick={() => void handlePickDirectory()}
+              title="一次選取整個音樂資料夾"
             >
               <FolderOpen size={17} />
               <span>匯入資料夾</span>
@@ -723,12 +774,21 @@ export const App: React.FC = () => {
           </button>
         </div>
 
-        {/* 匯入進度橫幅 */}
+        {/* 批次匯入視覺進度條 */}
         {importProgress && (
           <div className="import-banner" role="status">
-            <span>
-              正在解析本機音檔與智慧分類（{importProgress.done} / {importProgress.total}）...
-            </span>
+            <div className="import-banner-row">
+              <span>
+                正在匯入音檔與智慧分類（{importProgress.done} / {importProgress.total}）
+              </span>
+              <strong>{importPercent}%</strong>
+            </div>
+            <div className="import-progress-track">
+              <div
+                className="import-progress-fill"
+                style={{ inlineSize: `${importPercent}%` }}
+              />
+            </div>
           </div>
         )}
 
@@ -776,7 +836,7 @@ export const App: React.FC = () => {
               </div>
               <p className="view-subtitle">
                 {viewHeaderInfo.subtitle}
-                {!isShowingCategoryCards && displayedTracks.length > 0 && (
+                {!isShowingCategoryCards && totalDisplayedDuration > 0 && (
                   <> · 總長度 {formatDuration(totalDisplayedDuration)}</>
                 )}
               </p>
@@ -786,7 +846,7 @@ export const App: React.FC = () => {
               <div className="view-hero-actions">
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary btn-sm-mobile"
                   onClick={() =>
                     player.playTrackFromList(
                       displayedTracks[0].id,
@@ -800,7 +860,7 @@ export const App: React.FC = () => {
 
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="btn btn-secondary btn-sm-mobile"
                   onClick={() => {
                     const ids = displayedTracks.map((t) => t.id);
                     const shuffled = buildShuffledOrder(ids);
@@ -822,7 +882,7 @@ export const App: React.FC = () => {
             <div className="sort-toolbar">
               <div className="sort-controls">
                 <label htmlFor="sort-select" className="sort-label">
-                  排序方式：
+                  排序：
                 </label>
                 <select
                   id="sort-select"
@@ -831,7 +891,7 @@ export const App: React.FC = () => {
                   onChange={(e) => setSortField(e.target.value as SortField)}
                 >
                   {activeTab.kind === 'playlist' && (
-                    <option value="custom">自訂歌單順序（支援拖曳調序）</option>
+                    <option value="custom">自訂歌單順序（拖曳調序）</option>
                   )}
                   <option value="title">檔案／歌曲名稱</option>
                   <option value="fileDate">檔案建立／修改日期</option>
@@ -848,7 +908,11 @@ export const App: React.FC = () => {
                   onClick={() =>
                     setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
                   }
-                  title={sortOrder === 'asc' ? '目前為升冪排序，點擊切換降冪' : '目前為降冪排序，點擊切換升冪'}
+                  title={
+                    sortOrder === 'asc'
+                      ? '目前為升冪排序，點擊切換降冪'
+                      : '目前為降冪排序，點擊切換升冪'
+                  }
                 >
                   {sortOrder === 'asc' ? <ArrowDownAZ size={16} /> : <ArrowUpAZ size={16} />}
                   <span>{sortOrder === 'asc' ? '正序' : '倒序'}</span>
@@ -877,27 +941,27 @@ export const App: React.FC = () => {
               <div className="empty-icon-circle">
                 <Music2 size={36} />
               </div>
-              <h2>歡迎使用你的個人專屬音樂播放器</h2>
+              <h2>歡迎使用你的個人專屬離線音樂播放器</h2>
               <p>
-                支援 Windows 電腦與 Android 手機本機音檔（MP3 / FLAC / WAV / M4A / OGG）。
-                匯入後會自動解析長度、日期，並依<strong>創作者</strong>與<strong>語言</strong>自動分類！
+                支援 Windows 電腦與 Android 手機大量匯入本機音檔（MP3 / FLAC / WAV / M4A / OGG）。
+                匯入後自動完成<strong>創作者</strong>與<strong>語言</strong>智慧分類，斷網也能離線收聽！
               </p>
               <div className="empty-actions">
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => void handlePickDirectory()}
                 >
-                  <FileAudio size={18} />
-                  選擇本機音樂檔案
+                  <FolderOpen size={18} />
+                  匯入整個音樂資料夾（大量推薦）
                 </button>
                 <button
                   type="button"
-                  className="btn btn-secondary desktop-only"
-                  onClick={() => folderInputRef.current?.click()}
+                  className="btn btn-secondary"
+                  onClick={() => setBulkImportModalOpen(true)}
                 >
-                  <FolderOpen size={18} />
-                  匯入整個音樂資料夾
+                  <FileAudio size={18} />
+                  批次選取音樂檔案
                 </button>
                 <button
                   type="button"
@@ -905,7 +969,7 @@ export const App: React.FC = () => {
                   onClick={() => void handleLoadDemoTracks()}
                 >
                   <Sparkles size={18} />
-                  一鍵載入 5 首多語系範例曲目（立即體驗功能）
+                  載入 5 首多語系範例曲目
                 </button>
               </div>
             </div>
@@ -940,7 +1004,7 @@ export const App: React.FC = () => {
               <h3>此列表中尚無符合的歌曲</h3>
               <p>
                 {activeTab.kind === 'playlist'
-                  ? '可從「全部歌曲」點擊任一首歌右側的「加入歌單」圖示，將喜歡的音樂排進此歌單！'
+                  ? '可從「全部音樂」點擊歌曲右側選單將喜歡的音樂加入此歌單！'
                   : '請嘗試清除搜尋關鍵字或匯入更多音檔。'}
               </p>
             </div>
@@ -1001,7 +1065,7 @@ export const App: React.FC = () => {
           className={`mobile-nav-btn ${activeTab.kind === 'all' ? 'is-active' : ''}`}
           onClick={() => switchTab({ kind: 'all' })}
         >
-          <Music2 size={20} />
+          <Music2 size={19} />
           <span>全部音樂</span>
         </button>
         <button
@@ -1009,7 +1073,7 @@ export const App: React.FC = () => {
           className={`mobile-nav-btn ${activeTab.kind === 'artists' ? 'is-active' : ''}`}
           onClick={() => switchTab({ kind: 'artists' })}
         >
-          <User size={20} />
+          <User size={19} />
           <span>創作者</span>
         </button>
         <button
@@ -1017,7 +1081,7 @@ export const App: React.FC = () => {
           className={`mobile-nav-btn ${activeTab.kind === 'languages' ? 'is-active' : ''}`}
           onClick={() => switchTab({ kind: 'languages' })}
         >
-          <Globe size={20} />
+          <Globe size={19} />
           <span>語言分類</span>
         </button>
         <button
@@ -1032,7 +1096,7 @@ export const App: React.FC = () => {
             }
           }}
         >
-          <ListMusic size={20} />
+          <ListMusic size={19} />
           <span>自訂歌單</span>
         </button>
       </nav>
@@ -1040,12 +1104,20 @@ export const App: React.FC = () => {
       {/* 輕量狀態提示 Toast */}
       {toastMsg && (
         <div className="toast-banner" role="status" aria-live="polite">
-          <CheckCircle2 size={16} />
+          <CheckCircle2 size={16} className="toast-icon" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {/* 彈窗組 */}
+      <BulkImportModal
+        isOpen={bulkImportModalOpen}
+        onClose={() => setBulkImportModalOpen(false)}
+        onPickFolder={() => void handlePickDirectory()}
+        onPickBatchFilesSystemManager={() => systemBatchFileInputRef.current?.click()}
+        onPickAudioFilesStandard={() => audioFileInputRef.current?.click()}
+      />
+
       <TrackEditModal
         track={editingTrack}
         onClose={() => setEditingTrack(null)}
