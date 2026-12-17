@@ -7,7 +7,7 @@ import {
   Track,
 } from '../types/music';
 import { splitCreators } from '../utils/classifier';
-import { formatDuration, getCoverGradient } from '../utils/formatters';
+import { getCoverGradient } from '../utils/formatters';
 
 interface ArtistGridProps {
   tracks: Track[];
@@ -77,9 +77,7 @@ export const ArtistCategoryGrid: React.FC<ArtistGridProps> = ({
             <h3 className="category-title" title={group.name}>
               {group.name}
             </h3>
-            <p className="category-sub">
-              {group.tracks.length} 首歌曲 · {formatDuration(group.totalDuration)}
-            </p>
+            <p className="category-sub">{group.tracks.length} 首歌曲</p>
           </div>
           <button
             type="button"
@@ -169,7 +167,6 @@ export const LanguageCategoryGrid: React.FC<LanguageGridProps> = ({
               <span className="category-pct">({group.percentage}%)</span>
             </h3>
             <p className="category-sub">{LANGUAGE_DESCRIPTIONS[group.lang]}</p>
-            <p className="category-sub">總長度：{formatDuration(group.totalDuration)}</p>
           </div>
         </div>
       ))}

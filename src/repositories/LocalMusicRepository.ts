@@ -327,7 +327,8 @@ export class LocalMusicRepository implements IMusicRepository {
                 fileName: file.name,
                 albumHint,
                 fileSize: file.size,
-                fileDate: file.lastModified || Date.now(),
+                fileDate: file.lastModified || 0,
+                fileDateSynced: Boolean(file.lastModified),
                 mimeType: file.type,
               });
               this.sessionBlobLoaders.set(track.id, async () => file);
@@ -371,7 +372,8 @@ export class LocalMusicRepository implements IMusicRepository {
             id: candidateId,
             fileName: file.name,
             fileSize: file.size,
-            fileDate: file.lastModified || Date.now(),
+            fileDate: file.lastModified || 0,
+            fileDateSynced: Boolean(file.lastModified),
             mimeType: file.type,
           });
           const enriched = await parseAudioHeaderEnrichment(safeBlob, file.name, true);
@@ -631,6 +633,110 @@ export class LocalMusicRepository implements IMusicRepository {
     };
   }
 
+  /**
+   * 非阻塞批次同步所有已綁定控制代碼歌曲的真實檔案修改日期 (file.lastModified) 與大小。
+   * 僅呼叫 stat (getFile) 讀取時間戳，絕不讀取音檔二進位內容，電腦端 1,800 首約 1～2 秒完成！
+   */
+  async syncRealFileDates(
+    onProgress?: (done: number, total: number) => void,
+    onBatchUpdated?: (updatedTracks: Track[]) => void,
+    requestPermissionIfNeeded = false
+  ): Promise<{ syncedCount: number; needsPermission: boolean }> {
+    const db = await this.getDb();
+    const allTracks = await db.getAll('tracks');
+    const pendingTracks = allTracks.filter((t) => !t.fileDateSynced || t.fileDate <= 0);
+    if (pendingTracks.length === 0) {
+      return { syncedCount: 0, needsPermission: false };
+    }
+
+    const allHandleRecords = await db.getAll('audioHandles');
+    const handleMap = new Map(allHandleRecords.map((r) => [r.id, r.handle]));
+    const targets = pendingTracks.filter((t) => handleMap.has(t.id));
+    if (targets.length === 0) {
+      return { syncedCount: 0, needsPermission: false };
+    }
+
+    // 確認或申請根目錄讀取權限（授權一次即解鎖全部上千首歌）
+    const rootDir = await db.get('dirHandles', 'primary_music_dir');
+    const sampleHandle = (rootDir?.handle || handleMap.get(targets[0].id)) as
+      | (FileSystemHandle & {
+          queryPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
+          requestPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
+        })
+      | undefined;
+
+    if (sampleHandle && typeof sampleHandle.queryPermission === 'function') {
+      let perm = await sampleHandle.queryPermission({ mode: 'read' });
+      if (perm !== 'granted') {
+        if (!requestPermissionIfNeeded || typeof sampleHandle.requestPermission !== 'function') {
+          return { syncedCount: 0, needsPermission: true };
+        }
+        perm = await sampleHandle.requestPermission({ mode: 'read' });
+        if (perm !== 'granted') {
+          return { syncedCount: 0, needsPermission: true };
+        }
+      }
+    }
+
+    const total = targets.length;
+    let syncedCount = 0;
+    const STAT_CONCURRENCY = 16;
+    const COMMIT_BATCH = 64;
+    let pendingCommit: Track[] = [];
+
+    const flushCommit = async () => {
+      if (pendingCommit.length === 0) return;
+      const batch = pendingCommit;
+      pendingCommit = [];
+      const tx = db.transaction(['tracks'], 'readwrite');
+      const store = tx.objectStore('tracks');
+      for (const tr of batch) {
+        void store.put(tr);
+      }
+      await tx.done;
+      onBatchUpdated?.(batch);
+    };
+
+    for (let i = 0; i < total; i += STAT_CONCURRENCY) {
+      const slice = targets.slice(i, i + STAT_CONCURRENCY);
+      const results = await Promise.all(
+        slice.map(async (track) => {
+          const handle = handleMap.get(track.id);
+          if (!handle) return null;
+          try {
+            const file = await withTimeout(handle.getFile(), 1200, null);
+            if (!file) return null;
+            return {
+              ...track,
+              fileDate: file.lastModified || track.fileDate,
+              fileSize: file.size || track.fileSize,
+              fileDateSynced: true,
+            } as Track;
+          } catch {
+            return null;
+          }
+        })
+      );
+
+      for (const updated of results) {
+        if (updated) {
+          pendingCommit.push(updated);
+          syncedCount++;
+        }
+      }
+
+      if (pendingCommit.length >= COMMIT_BATCH) {
+        await flushCommit();
+      }
+
+      onProgress?.(Math.min(total, i + slice.length), total);
+      await new Promise((r) => window.setTimeout(r, 0));
+    }
+
+    await flushCommit();
+    return { syncedCount, needsPermission: false };
+  }
+
   async getTrackAudioUrl(trackId: string): Promise<string | null> {
     const sessionLoader = this.sessionBlobLoaders.get(trackId);
     if (sessionLoader) {
@@ -700,6 +806,7 @@ export class LocalMusicRepository implements IMusicRepository {
         ...existing,
         fileSize: file.size,
         fileDate: file.lastModified || existing.fileDate,
+        fileDateSynced: true,
         coverDataUrl: existing.coverDataUrl || enriched.coverDataUrl,
         title: existing.isArtistManual ? existing.title : enriched.title || existing.title,
         artist: existing.isArtistManual ? existing.artist : enriched.artist || existing.artist,

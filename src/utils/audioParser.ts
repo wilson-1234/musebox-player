@@ -189,9 +189,18 @@ export function buildTrackFromNameInstant(params: {
   albumHint?: string;
   fileSize?: number;
   fileDate?: number;
+  fileDateSynced?: boolean;
   mimeType?: string;
 }): Track {
-  const { id, fileName, albumHint, fileSize = 0, fileDate = Date.now(), mimeType } = params;
+  const {
+    id,
+    fileName,
+    albumHint,
+    fileSize = 0,
+    fileDate = 0,
+    fileDateSynced = false,
+    mimeType,
+  } = params;
   const { title, artist } = extractSmartArtistAndTitle(fileName);
   const album = albumHint || '單曲 / 本機資料夾';
   const language = detectSmartLanguage({ title, artist, album });
@@ -206,6 +215,7 @@ export function buildTrackFromNameInstant(params: {
     fileName,
     fileSize,
     fileDate,
+    fileDateSynced,
     addedAt: Date.now(),
     mimeType: mimeType || guessMimeFromName(fileName),
     playCount: 0,

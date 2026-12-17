@@ -29,7 +29,10 @@ export interface Track {
   duration: number; // 秒
   fileName: string;
   fileSize: number;
-  fileDate: number; // 本機檔案建立/最後修改時間 (timestamp ms)
+  /** 本機檔案真實建立／修改時間 (timestamp ms)；0 代表尚未完成真實日期讀取 */
+  fileDate: number;
+  /** 標記 fileDate 是否已從真實本機檔案讀取（避免誤顯示匯入當天日期） */
+  fileDateSynced?: boolean;
   addedAt: number; // 匯入播放器時間 (timestamp ms)
   mimeType: string;
   coverDataUrl?: string;

@@ -15,6 +15,7 @@ import {
   Music2,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Shuffle,
@@ -53,7 +54,6 @@ import {
 } from './utils/audioParser';
 import { splitCreators } from './utils/classifier';
 import { createDemoAudioFiles } from './utils/demoTracks';
-import { formatDuration } from './utils/formatters';
 import { buildShuffledOrder, filterTracksByQuery, sortTracks } from './utils/sorter';
 import { mountZipAudioArchiveFast } from './utils/zipExtractor';
 
@@ -94,6 +94,12 @@ export const App: React.FC = () => {
   const [addingTrackToPlaylist, setAddingTrackToPlaylist] = useState<Track | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const [dateSyncProgress, setDateSyncProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [needsDateSyncPermission, setNeedsDateSyncPermission] = useState(false);
+
   const [installPromptEvent, setInstallPromptEvent] =
     useState<BeforeInstallPromptEvent | null>(null);
 
@@ -120,9 +126,35 @@ export const App: React.FC = () => {
     setIsLoading(false);
   }, []);
 
+  const triggerRealFileDateSync = useCallback(
+    async (requestPermission: boolean) => {
+      try {
+        const res = await repository.syncRealFileDates(
+          (done, total) => setDateSyncProgress({ done, total }),
+          (batch) => {
+            const batchMap = new Map(batch.map((t) => [t.id, t]));
+            setTracks((prev) => prev.map((t) => batchMap.get(t.id) ?? t));
+          },
+          requestPermission
+        );
+        setNeedsDateSyncPermission(res.needsPermission);
+        if (res.syncedCount > 0 && requestPermission) {
+          showToast(`已成功同步 ${res.syncedCount} 首歌曲的真實檔案日期！`);
+        }
+      } finally {
+        setDateSyncProgress(null);
+      }
+    },
+    [showToast]
+  );
+
   useEffect(() => {
-    void reloadData();
-  }, [reloadData]);
+    void (async () => {
+      await reloadData();
+      // 啟動後自動靜默同步尚未更新真實檔案日期的曲目
+      void triggerRealFileDateSync(false);
+    })();
+  }, [reloadData, triggerRealFileDateSync]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -342,6 +374,8 @@ export const App: React.FC = () => {
 
       await reloadData();
       announceImportSummary(res);
+      // 匯入完成後立即於背景補齊所有曲目的真實檔案修改日期 (file.lastModified)
+      void triggerRealFileDateSync(false);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
@@ -375,6 +409,8 @@ export const App: React.FC = () => {
       });
       await reloadData();
       announceImportSummary(res);
+      // 匯入完成後立即於背景補齊所有曲目的真實檔案修改日期 (file.lastModified)
+      void triggerRealFileDateSync(false);
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         showToast('選取檔案失敗');
@@ -678,9 +714,9 @@ export const App: React.FC = () => {
     (activeTab.kind === 'artists' && !activeTab.selectedArtist) ||
     (activeTab.kind === 'languages' && !activeTab.selectedLanguage);
 
-  const totalDisplayedDuration = useMemo(
-    () => displayedTracks.reduce((sum, t) => sum + t.duration, 0),
-    [displayedTracks]
+  const unsyncedDateCount = useMemo(
+    () => tracks.filter((t) => !t.fileDateSynced || t.fileDate <= 0).length,
+    [tracks]
   );
 
   const onFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1042,12 +1078,7 @@ export const App: React.FC = () => {
                   </div>
                 )}
               </div>
-              <p className="view-subtitle">
-                {viewHeaderInfo.subtitle}
-                {!isShowingCategoryCards && totalDisplayedDuration > 0 && (
-                  <> · 已統計長度 {formatDuration(totalDisplayedDuration)}</>
-                )}
-              </p>
+              <p className="view-subtitle">{viewHeaderInfo.subtitle}</p>
             </div>
 
             {!isShowingCategoryCards && displayedTracks.length > 0 && (
@@ -1102,7 +1133,6 @@ export const App: React.FC = () => {
                   )}
                   <option value="title">檔案／歌曲名稱</option>
                   <option value="fileDate">檔案建立／修改日期</option>
-                  <option value="duration">歌曲長度</option>
                   <option value="artist">創作者（歌手）</option>
                   <option value="language">語言分類</option>
                   <option value="addedAt">加入曲庫時間</option>
@@ -1125,6 +1155,25 @@ export const App: React.FC = () => {
                   <span>{sortOrder === 'asc' ? '正序' : '倒序'}</span>
                 </button>
               </div>
+
+              {dateSyncProgress ? (
+                <span className="sync-date-pill">
+                  正在同步真實檔案日期 ({dateSyncProgress.done} / {dateSyncProgress.total})...
+                </span>
+              ) : (
+                (needsDateSyncPermission || unsyncedDateCount > 0) &&
+                activeTab.kind === 'all' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void triggerRealFileDateSync(true)}
+                    title="讀取資料夾內所有歌曲的真實修改日期（不複製檔案）"
+                  >
+                    <RefreshCw size={14} />
+                    <span>同步真實日期 ({unsyncedDateCount})</span>
+                  </button>
+                )
+              )}
 
               {activeTab.kind === 'all' && tracks.length > 1 && (
                 <button

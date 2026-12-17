@@ -73,4 +73,11 @@ export interface IMusicRepository {
 
   /** 掃描現有曲庫並合併重複曲目，同時無損遷移自訂歌單內的曲目參照 */
   deduplicateExistingLibrary?(): Promise<{ removedCount: number; playlistsUpdated: number }>;
+
+  /** 背景同步已綁定控制代碼歌曲的真實檔案修改日期 (file.lastModified) */
+  syncRealFileDates?(
+    onProgress?: (done: number, total: number) => void,
+    onBatchUpdated?: (updatedTracks: Track[]) => void,
+    requestPermissionIfNeeded?: boolean
+  ): Promise<{ syncedCount: number; needsPermission: boolean }>;
 }

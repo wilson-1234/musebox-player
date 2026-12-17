@@ -473,7 +473,7 @@ select {
 .track-list-header,
 .track-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 104px 62px auto;
+  grid-template-columns: auto minmax(0, 1fr) 112px auto;
   align-items: center;
   gap: 0.65rem;
   padding: 0.48rem 0.65rem;
@@ -624,11 +624,19 @@ select {
   text-decoration: underline;
 }
 
-.mobile-duration-hint {
+.mobile-date-hint {
   display: none;
   flex-shrink: 0;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.sync-date-pill {
+  font-size: 0.78rem;
+  color: #a5b4fc;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.16);
 }
 
 .track-album-inline {
@@ -677,14 +685,13 @@ select {
   }
 
   .track-col-date,
-  .track-col-duration,
   .track-album-inline,
   .meta-dot,
   .wide-row-action {
     display: none !important;
   }
 
-  .mobile-duration-hint {
+  .mobile-date-hint {
     display: inline;
   }
 

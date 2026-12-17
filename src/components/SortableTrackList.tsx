@@ -30,7 +30,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, Track } from '../types/music';
-import { formatDate, formatDuration } from '../utils/formatters';
+import { formatDate } from '../utils/formatters';
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
 
@@ -169,8 +169,8 @@ const SortableTrackRow: React.FC<RowProps> = ({
             >
               {track.artist}
             </button>
-            {track.duration > 0 && (
-              <span className="mobile-duration-hint">· {formatDuration(track.duration)}</span>
+            {track.fileDateSynced && track.fileDate > 0 && (
+              <span className="mobile-date-hint">· {formatDate(track.fileDate)}</span>
             )}
             <span className="meta-dot">·</span>
             <span className="track-album-inline" title={track.album}>
@@ -180,14 +180,16 @@ const SortableTrackRow: React.FC<RowProps> = ({
         </div>
       </div>
 
-      {/* 檔案建立/修改日期（寬容器顯示） */}
-      <div className="track-col-date" title={`檔案日期：${formatDate(track.fileDate)}`}>
-        {formatDate(track.fileDate)}
-      </div>
-
-      {/* 歌曲長度 */}
-      <div className="track-col-duration">
-        {track.duration > 0 ? formatDuration(track.duration) : '--:--'}
+      {/* 檔案真實建立/修改日期 */}
+      <div
+        className="track-col-date"
+        title={
+          track.fileDateSynced && track.fileDate > 0
+            ? `檔案日期：${formatDate(track.fileDate)}`
+            : '尚未同步真實檔案日期'
+        }
+      >
+        {track.fileDateSynced && track.fileDate > 0 ? formatDate(track.fileDate) : '--'}
       </div>
 
       {/* 操作按鈕群：寬版直接展開，窄螢幕手機收合為「最愛 + ⋮ 選單」避免右側被切掉 */}
@@ -337,7 +339,6 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
         <div className="track-col-leading">#</div>
         <div className="track-col-main">歌曲名稱 / 創作者 / 語言</div>
         <div className="track-col-date">檔案日期</div>
-        <div className="track-col-duration">長度</div>
         <div className="track-col-actions">操作</div>
       </div>
 
@@ -409,7 +410,9 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
           <div className="action-sheet-list">
             <p className="action-sheet-sub">
               {menuTrack.artist} · {LANGUAGE_LABELS[menuTrack.language]} · 檔案日期{' '}
-              {formatDate(menuTrack.fileDate)}
+              {menuTrack.fileDateSynced && menuTrack.fileDate > 0
+                ? formatDate(menuTrack.fileDate)
+                : '待同步'}
             </p>
 
             <button
