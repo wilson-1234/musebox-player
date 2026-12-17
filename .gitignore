@@ -7,3 +7,13 @@ dist/
 __pycache__/
 *.pyc
 .venv/
+期末專題音樂整理*/
+*.mp3
+*.flac
+*.wav
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.wma
+*.zip

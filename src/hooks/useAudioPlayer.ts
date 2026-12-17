@@ -8,6 +8,7 @@ interface UseAudioPlayerOptions {
   allTracks: Track[];
   onTrackPlayed?: (trackId: string) => void;
   onDurationResolved?: (trackId: string, durationSec: number) => void;
+  onTrackSourceMissing?: (track: Track | undefined) => void;
 }
 
 export function useAudioPlayer({
@@ -15,6 +16,7 @@ export function useAudioPlayer({
   allTracks,
   onTrackPlayed,
   onDurationResolved,
+  onTrackSourceMissing,
 }: UseAudioPlayerOptions) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
@@ -84,7 +86,11 @@ export function useAudioPlayer({
       if (!audio) return;
 
       const url = await repository.getTrackAudioUrl(trackId);
-      if (!url) return;
+      if (!url) {
+        setIsPlaying(false);
+        onTrackSourceMissing?.(trackMap.get(trackId));
+        return;
+      }
 
       if (activeObjectUrlRef.current) {
         repository.releaseTrackAudioUrl(activeObjectUrlRef.current);
@@ -113,7 +119,7 @@ export function useAudioPlayer({
         setIsPlaying(false);
       }
     },
-    [repository, trackMap, onTrackPlayed]
+    [repository, trackMap, onTrackPlayed, onTrackSourceMissing]
   );
 
   /** 從目前列表點擊播放某首歌，同時將該列表設為播放佇列 */

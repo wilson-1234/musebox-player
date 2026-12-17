@@ -57,6 +57,38 @@ select {
   color: inherit;
 }
 
+/* 螢幕外隱藏檔案輸入框（不可用 display: none，否則部分 Android 瀏覽器會拒絕 <label> 觸發） */
+.sr-only-file-input {
+  position: fixed;
+  inset-block-start: -9999px;
+  inset-inline-start: -9999px;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.version-tag {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.22);
+  color: #c7d2fe;
+  vertical-align: middle;
+}
+
+.mobile-ver-pill {
+  flex-shrink: 0;
+}
+
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 1.1rem 0 0.5rem;
+}
+
 /* ===================== 主框架：鎖定於可視範圍內，徹底消除上下左右切邊 ===================== */
 .app-shell {
   position: fixed;

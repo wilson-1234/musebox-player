@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Archive,
   Check,
   Cloud,
   Download,
@@ -8,81 +9,134 @@ import {
   FolderOpen,
   HardDrive,
   Plus,
+  RefreshCw,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { LANGUAGE_LABELS, Playlist, SongLanguage, Track } from '../types/music';
 import { ModalDialog } from './ModalDialog';
 
-/* ===================== 0. 跨平台（特別優化 Android 大量選檔）匯入選單彈窗 ===================== */
+export const APP_VERSION = 'v1.4';
+
+/* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
   isOpen: boolean;
+  supportsDirectoryPicker: boolean;
   onClose: () => void;
-  onPickFolder: () => void;
-  onPickBatchFilesSystemManager: () => void;
-  onPickAudioFilesStandard: () => void;
+  onPickNativeDirectory: () => void;
+  onPickNativeFiles: () => void;
+  webkitFolderInputId: string;
+  batchInputId: string;
+  audioInputId: string;
+  zipInputId: string;
 }
 
 export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   isOpen,
+  supportsDirectoryPicker,
   onClose,
-  onPickFolder,
-  onPickBatchFilesSystemManager,
-  onPickAudioFilesStandard,
+  onPickNativeDirectory,
+  onPickNativeFiles,
+  webkitFolderInputId,
+  batchInputId,
+  audioInputId,
+  zipInputId,
 }) => {
+  const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
   return (
-    <ModalDialog isOpen={isOpen} onClose={onClose} title="匯入本機音樂檔案" maxWidth="28rem">
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title={`匯入本機音樂 (${APP_VERSION} 極速引擎)`}
+      maxWidth="30rem"
+    >
       <div className="form-stack">
-        <button
-          type="button"
-          className="import-option-card is-recommended"
-          onClick={() => {
-            onClose();
-            onPickFolder();
-          }}
-        >
-          <FolderOpen size={24} className="accent-icon" />
+        {supportsDirectoryPicker && (
+          <button
+            type="button"
+            className="import-option-card is-recommended"
+            onClick={() => {
+              onClose();
+              onPickNativeDirectory();
+            }}
+          >
+            <FolderOpen size={24} className="accent-icon" />
+            <div>
+              <div className="import-option-title">
+                直接綁定整個音樂資料夾 <span className="status-pill">千首秒速首選</span>
+              </div>
+              <p className="import-option-desc">
+                免複製 10GB+ 音檔本體，直接建立資料夾索引，<strong>1,800+ 首歌約 1～2 秒完成</strong>！
+                {isAndroid && (
+                  <>
+                    <br />
+                    <em>（註：Android 系統禁止直接選根目錄 Download，請點進你的音樂子資料夾如 music 再按「使用這個資料夾」）</em>
+                  </>
+                )}
+              </p>
+            </div>
+          </button>
+        )}
+
+        {!isAndroid && (
+          <label htmlFor={webkitFolderInputId} className="import-option-card">
+            <FolderOpen size={24} />
+            <div>
+              <div className="import-option-title">傳統資料夾掃描匯入（備用模式）</div>
+              <p className="import-option-desc">
+                透過瀏覽器目錄清單零拷貝快速載入整個資料夾與子資料夾內上千首音檔。
+              </p>
+            </div>
+          </label>
+        )}
+
+        <label htmlFor={zipInputId} className="import-option-card">
+          <Archive size={24} className="accent-icon" />
           <div>
             <div className="import-option-title">
-              匯入整個音樂資料夾 <span className="status-pill">大量匯入最推薦</span>
+              秒速掛載 .zip 音樂壓縮包 {isAndroid && <span className="status-pill">手機整包替代方案</span>}
             </div>
             <p className="import-option-desc">
-              直接選取手機或電腦的 Music 資料夾，系統會自動掃描裡面所有子資料夾並一次匯入數百首音檔。
+              只讀取壓縮包目錄索引（不預先解壓佔空間），播放時才即時抽取單曲（單一 ZIP 建議 4GB 以內）。
             </p>
           </div>
-        </button>
+        </label>
 
-        <button
-          type="button"
-          className="import-option-card"
-          onClick={() => {
-            onClose();
-            onPickBatchFilesSystemManager();
-          }}
-        >
-          <Files size={24} className="accent-icon" />
-          <div>
-            <div className="import-option-title">開啟系統「檔案管理員」批次全選</div>
-            <p className="import-option-desc">
-              避開部分 Android 手機內建單曲鈴聲選擇器限制：進入資料夾後<strong>長按任一首歌 ➔ 點右上角「全選」</strong>即可一次勾選大量檔案（非音檔會自動略過）。
-            </p>
-          </div>
-        </button>
+        {supportsDirectoryPicker && !isAndroid ? (
+          <button
+            type="button"
+            className="import-option-card"
+            onClick={() => {
+              onClose();
+              onPickNativeFiles();
+            }}
+          >
+            <Files size={24} />
+            <div>
+              <div className="import-option-title">批次多選音樂檔案（Ctrl + A 全選）</div>
+              <p className="import-option-desc">直接綁定多首音檔控制代碼，免複製檔案空間。</p>
+            </div>
+          </button>
+        ) : (
+          <label htmlFor={batchInputId} className="import-option-card">
+            <Files size={24} />
+            <div>
+              <div className="import-option-title">開啟「檔案管理員」批次勾選音檔</div>
+              <p className="import-option-desc">
+                長按歌曲勾選多檔（因 Android 系統限制單次傳遞數量，若超過百首建議改用上方「綁定整個音樂資料夾」或分批勾選）。
+              </p>
+            </div>
+          </label>
+        )}
 
-        <button
-          type="button"
-          className="import-option-card"
-          onClick={() => {
-            onClose();
-            onPickAudioFilesStandard();
-          }}
-        >
+        <label htmlFor={audioInputId} className="import-option-card">
           <FileAudio size={24} />
           <div>
-            <div className="import-option-title">一般音訊選擇器（適合挑選少數幾首）</div>
-            <p className="import-option-desc">開啟預設音訊清單挑選單首或數首歌曲。</p>
+            <div className="import-option-title">一般音訊清單挑選（少量幾首永久快取）</div>
+            <p className="import-option-desc">單次挑選 25 首以內會直接將音檔存入離線資料庫。</p>
           </div>
-        </button>
+        </label>
       </div>
     </ModalDialog>
   );
@@ -362,7 +416,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
   );
 };
 
-/* ===================== 4. 資料儲存模式（方案 B 與方案 A 預留）與備份彈窗 ===================== */
+/* ===================== 4. 資料儲存模式、強制更新快取與備份彈窗 ===================== */
 interface StorageSettingsModalProps {
   isOpen: boolean;
   trackCount: number;
@@ -371,6 +425,7 @@ interface StorageSettingsModalProps {
   onExportBackup: () => Promise<void>;
   onImportBackup: (file: File) => Promise<void>;
   onClearAll: () => Promise<void>;
+  onForceRefreshApp: () => Promise<void>;
 }
 
 export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
@@ -381,6 +436,7 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
   onExportBackup,
   onImportBackup,
   onClearAll,
+  onForceRefreshApp,
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -392,7 +448,7 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
-      title="儲存模式與跨裝置架構設定"
+      title={`儲存模式與系統設定 (${APP_VERSION})`}
       maxWidth="34rem"
     >
       <div className="form-stack">
@@ -401,17 +457,16 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
             <HardDrive size={20} className="accent-icon" />
             <div>
               <strong>目前啟用：方案 B — 純本機檔案儲存模式</strong>
-              <span className="status-pill">運作中</span>
+              <span className="status-pill">{APP_VERSION}</span>
             </div>
           </div>
           <p className="mode-card-desc">
-            直接讀取 Windows 或 Android 本機音檔並持久化保存於瀏覽器 IndexedDB，完全免架設伺服器、離線即可播放。目前已儲存{' '}
-            <strong>{trackCount}</strong> 首曲目與 <strong>{playlistCount}</strong> 個自訂歌單。
+            已儲存 <strong>{trackCount}</strong> 首曲目與 <strong>{playlistCount}</strong> 個自訂歌單。電腦端採用免複製控制代碼直讀，手機端支援 <code>.zip</code> 整包與批次儲存。
           </p>
           <div className="backup-btn-row">
             <button type="button" className="btn btn-secondary" onClick={() => void onExportBackup()}>
               <Download size={16} />
-              匯出歌單與分類備份 (.json)
+              匯出歌單備份 (.json)
             </button>
             <label className="btn btn-secondary file-label-btn">
               <Upload size={16} />
@@ -419,7 +474,7 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
               <input
                 type="file"
                 accept="application/json,.json"
-                hidden
+                className="sr-only-file-input"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) void onImportBackup(f);
@@ -427,6 +482,15 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
                 }}
               />
             </label>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void onForceRefreshApp()}
+              title="重新載入最新線上程式碼（不會刪除已匯入的歌曲與歌單）"
+            >
+              <RefreshCw size={15} />
+              更新程式版本
+            </button>
           </div>
         </div>
 
@@ -439,7 +503,7 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
             </div>
           </div>
           <p className="mode-card-desc">
-            底層已抽離 <code>IMusicRepository</code> 並內建 <code>RemoteStreamRepository</code> 串流轉接器。未來只需啟動個人電腦／雲端 FastAPI 音訊串流服務，即可無痛切換為跨電腦與手機即時雲端同步曲庫！
+            底層已抽離 <code>IMusicRepository</code> 並內建 <code>RemoteStreamRepository</code> 串流轉接器，後續可無痛串接個人電腦主機跨裝置同步。
           </p>
         </div>
 
@@ -456,7 +520,7 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
             </button>
           ) : (
             <div className="confirm-inline">
-              <span>確定要清空本機資料庫嗎？（不會刪除你硬碟上的原始音檔）</span>
+              <span>確定要清空本機資料庫嗎？（不會刪除你硬碟／手機上的原始音檔）</span>
               <div className="confirm-inline-btns">
                 <button
                   type="button"

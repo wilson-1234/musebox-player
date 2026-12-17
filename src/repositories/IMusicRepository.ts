@@ -1,4 +1,6 @@
 import { Playlist, StorageSourceType, Track } from '../types/music';
+import { FastHandleEntry } from '../utils/audioParser';
+import { LazyZipTrackEntry } from '../utils/zipExtractor';
 
 export type TrackEditablePatch = Partial<
   Pick<
@@ -8,6 +10,9 @@ export type TrackEditablePatch = Partial<
     | 'album'
     | 'language'
     | 'duration'
+    | 'fileDate'
+    | 'fileSize'
+    | 'coverDataUrl'
     | 'isFavorite'
     | 'playCount'
     | 'lastPlayedAt'
@@ -22,11 +27,6 @@ export interface ImportResult {
   failed: number;
 }
 
-/**
- * 統一音樂資料存取介面 (Storage Adapter Pattern)
- * - 現階段由 LocalMusicRepository 實作（方案 B：純本機音檔 + IndexedDB 持久化）
- * - 長期擴充可無縫切換或並聯 RemoteStreamRepository（方案 A：個人主機串流同步）
- */
 export interface IMusicRepository {
   readonly mode: StorageSourceType;
 
@@ -39,10 +39,20 @@ export interface IMusicRepository {
     onProgress?: (processed: number, total: number) => void
   ): Promise<ImportResult>;
 
-  /** 取得可供 HTMLAudioElement 播放的 URL（本機為 ObjectURL，遠端為 HTTP Range Stream URL） */
+  importFastHandles?(
+    entries: FastHandleEntry[],
+    rootDirHandle?: FileSystemDirectoryHandle,
+    onProgress?: (processed: number, total: number) => void
+  ): Promise<ImportResult>;
+
+  importLazyZipEntries?(
+    entries: LazyZipTrackEntry[],
+    zipLastModified: number,
+    onProgress?: (processed: number, total: number) => void
+  ): Promise<ImportResult>;
+
   getTrackAudioUrl(trackId: string): Promise<string | null>;
 
-  /** 釋放不再使用的本機 ObjectURL 記憶體 */
   releaseTrackAudioUrl(url: string): void;
 
   updateTrackMetadata(trackId: string, patch: TrackEditablePatch): Promise<Track | null>;

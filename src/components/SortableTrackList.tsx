@@ -287,6 +287,13 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
   onSelectArtist,
 }) => {
   const [menuTrackId, setMenuTrackId] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(120);
+
+  // 非拖曳自訂歌單模式下採分段渲染，確保匯入數百至上千首歌時手機滑動依然 60fps 順暢
+  const renderedTracks =
+    allowCustomReorder || tracks.length <= visibleLimit
+      ? tracks
+      : tracks.slice(0, visibleLimit);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -340,11 +347,11 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
         onDragEnd={handleDragEnd}
       >
         <SortableContext
-          items={tracks.map((t) => t.id)}
+          items={renderedTracks.map((t) => t.id)}
           strategy={verticalListSortingStrategy}
         >
           <div className="track-list-body">
-            {tracks.map((track, idx) => {
+            {renderedTracks.map((track, idx) => {
               const isActive = track.id === currentTrackId;
               return (
                 <SortableTrackRow
@@ -378,6 +385,18 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
           </div>
         </SortableContext>
       </DndContext>
+
+      {!allowCustomReorder && tracks.length > visibleLimit && (
+        <div className="load-more-wrap">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setVisibleLimit((prev) => prev + 150)}
+          >
+            顯示更多歌曲（目前已顯示 {visibleLimit} / {tracks.length} 首）
+          </button>
+        </div>
+      )}
 
       {/* 手機窄螢幕單曲大按鈕操作選單 */}
       <ModalDialog
