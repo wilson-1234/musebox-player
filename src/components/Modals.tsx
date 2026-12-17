@@ -25,7 +25,7 @@ import {
 } from '../types/music';
 import { ModalDialog } from './ModalDialog';
 
-export const APP_VERSION = 'v2.0';
+export const APP_VERSION = 'v2.1';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
@@ -501,33 +501,40 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
       maxWidth="36rem"
     >
       <div className="form-stack">
-        {/* 外觀主題切換（深海藍 / AMOLED 純黑省電 / 柔光淺色） */}
+        {/* 外觀主題切換（四款清爽明亮系主題） */}
         <div className="mode-card">
           <div className="mode-card-header">
             <Palette size={19} className="accent-icon" />
-            <strong>播放器外觀主題</strong>
+            <strong>播放器明亮主題風格</strong>
           </div>
           <div className="preset-chip-row" style={{ marginBlockStart: '0.65rem' }}>
             <button
               type="button"
-              className={`pill-chip ${themeMode === 'midnight' ? 'is-active' : ''}`}
-              onClick={() => onChangeTheme('midnight')}
+              className={`pill-chip ${themeMode === 'daylight' ? 'is-active' : ''}`}
+              onClick={() => onChangeTheme('daylight')}
             >
-              深海藍（預設）
+              ☀️ 晨光純白（預設）
             </button>
             <button
               type="button"
-              className={`pill-chip ${themeMode === 'amoled' ? 'is-active' : ''}`}
-              onClick={() => onChangeTheme('amoled')}
+              className={`pill-chip ${themeMode === 'cream' ? 'is-active' : ''}`}
+              onClick={() => onChangeTheme('cream')}
             >
-              純黑 AMOLED（手機省電）
+              🧋 暖陽奶茶（護眼紙張）
             </button>
             <button
               type="button"
-              className={`pill-chip ${themeMode === 'light' ? 'is-active' : ''}`}
-              onClick={() => onChangeTheme('light')}
+              className={`pill-chip ${themeMode === 'matcha' ? 'is-active' : ''}`}
+              onClick={() => onChangeTheme('matcha')}
             >
-              柔光淺色模式
+              🌿 清新薄荷（森系護眼）
+            </button>
+            <button
+              type="button"
+              className={`pill-chip ${themeMode === 'sakura' ? 'is-active' : ''}`}
+              onClick={() => onChangeTheme('sakura')}
+            >
+              🌸 櫻花柔粉（日系粉彩）
             </button>
           </div>
         </div>

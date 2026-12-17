@@ -95,7 +95,9 @@ export const App: React.FC = () => {
 
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem('musebox_theme');
-    return saved === 'amoled' || saved === 'light' || saved === 'midnight' ? saved : 'midnight';
+    return saved === 'daylight' || saved === 'cream' || saved === 'matcha' || saved === 'sakura'
+      ? saved
+      : 'daylight';
   });
 
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -142,10 +144,20 @@ export const App: React.FC = () => {
 
   const hasNativeDirPicker = useMemo(() => supportsNativeDirectoryPicker(), []);
 
-  // 套用主題至根節點
+  // 套用主題至根節點並同步瀏覽器頂部狀態列顏色
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', themeMode);
     localStorage.setItem('musebox_theme', themeMode);
+    const themeColors: Record<ThemeMode, string> = {
+      daylight: '#f8fafc',
+      cream: '#faf6f0',
+      matcha: '#f2f8f5',
+      sakura: '#fdf5f7',
+    };
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', themeColors[themeMode]);
+    }
   }, [themeMode]);
 
   const showToast = useCallback((msg: string) => {
@@ -1161,6 +1173,26 @@ export const App: React.FC = () => {
         </nav>
 
         <div className="sidebar-footer">
+          <div className="sidebar-theme-dots" role="group" aria-label="快速切換主題風格">
+            {(
+              [
+                { id: 'daylight', label: '晨光純白', color: '#4f46e5' },
+                { id: 'cream', label: '暖陽奶茶', color: '#c26a3b' },
+                { id: 'matcha', label: '清新薄荷', color: '#0d9488' },
+                { id: 'sakura', label: '櫻花柔粉', color: '#e11d74' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`theme-dot-btn ${themeMode === t.id ? 'is-active' : ''}`}
+                style={{ '--dot-color': t.color } as React.CSSProperties}
+                onClick={() => setThemeMode(t.id)}
+                title={`切換主題：${t.label}`}
+                aria-label={`切換主題：${t.label}`}
+              />
+            ))}
+          </div>
           {installPromptEvent && (
             <button
               type="button"

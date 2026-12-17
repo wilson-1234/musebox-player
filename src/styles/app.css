@@ -1,18 +1,20 @@
 :root {
-  color-scheme: dark;
-  --bg-base: #0b1120;
-  --bg-surface: #111827;
-  --bg-elevated: #1e293b;
-  --bg-hover: rgba(148, 163, 184, 0.1);
-  --bg-active: rgba(99, 102, 241, 0.16);
-  --border-subtle: rgba(148, 163, 184, 0.14);
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
+  color-scheme: light;
+  --bg-base: #f4f7fb;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eef2f7;
+  --bg-bar: rgba(255, 255, 255, 0.92);
+  --bg-hover: rgba(15, 23, 42, 0.055);
+  --bg-active: rgba(79, 70, 229, 0.11);
+  --border-subtle: rgba(15, 23, 42, 0.1);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
   --text-muted: #64748b;
-  --accent: #6366f1;
-  --accent-hover: #818cf8;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.14);
   --accent-pink: #ec4899;
-  --danger: #ef4444;
+  --danger: #dc2626;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
@@ -72,10 +74,10 @@ select {
   display: inline-block;
   font-size: 0.68rem;
   font-weight: 600;
-  padding: 0.08rem 0.4rem;
+  padding: 0.08rem 0.42rem;
   border-radius: 999px;
-  background: rgba(99, 102, 241, 0.22);
-  color: #c7d2fe;
+  background: var(--accent-soft);
+  color: var(--accent);
   vertical-align: middle;
 }
 
@@ -131,9 +133,10 @@ select {
   grid-area: player;
   position: relative;
   min-inline-size: 0;
-  background: rgba(15, 23, 42, 0.96);
+  background: var(--bg-bar);
   backdrop-filter: blur(16px);
   border-block-start: 1px solid var(--border-subtle);
+  box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.06);
   z-index: 20;
 }
 
@@ -222,7 +225,7 @@ select {
 
 .nav-item.is-active {
   background-color: var(--bg-active);
-  color: #fff;
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -279,7 +282,7 @@ select {
   inline-size: 100%;
   min-inline-size: 0;
   padding: 0.85rem 1.4rem;
-  background: rgba(11, 17, 32, 0.92);
+  background: var(--bg-bar);
   backdrop-filter: blur(12px);
   border-block-end: 1px solid var(--border-subtle);
 }
@@ -329,10 +332,10 @@ select {
   margin: 0.65rem 1.2rem 0;
   padding: 0.7rem 0.95rem;
   border-radius: var(--radius-sm);
-  background: rgba(99, 102, 241, 0.16);
-  border: 1px solid rgba(99, 102, 241, 0.38);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-subtle);
   font-size: 0.85rem;
-  color: #e0e7ff;
+  color: var(--text-primary);
 }
 
 .import-banner-row {
@@ -592,7 +595,7 @@ select {
 }
 
 .track-row.is-active .track-name {
-  color: #a5b4fc;
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -633,10 +636,10 @@ select {
 
 .sync-date-pill {
   font-size: 0.78rem;
-  color: #a5b4fc;
+  color: var(--accent);
   padding: 0.25rem 0.6rem;
   border-radius: 999px;
-  background: rgba(99, 102, 241, 0.16);
+  background: var(--accent-soft);
 }
 
 .track-album-inline {
@@ -826,28 +829,28 @@ select {
 }
 
 .badge-zh {
-  background: rgba(244, 63, 94, 0.18);
-  color: #fda4af;
+  background: rgba(225, 29, 72, 0.12);
+  color: #be123c;
 }
 .badge-ja {
-  background: rgba(168, 85, 247, 0.2);
-  color: #d8b4fe;
+  background: rgba(147, 51, 234, 0.12);
+  color: #7e22ce;
 }
 .badge-ko {
-  background: rgba(14, 165, 233, 0.2);
-  color: #7dd3fc;
+  background: rgba(2, 132, 199, 0.12);
+  color: #0369a1;
 }
 .badge-en {
-  background: rgba(16, 185, 129, 0.18);
-  color: #6ee7b7;
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
 }
 .badge-inst {
-  background: rgba(245, 158, 11, 0.2);
-  color: #fcd34d;
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
 }
 .badge-other {
-  background: rgba(148, 163, 184, 0.2);
-  color: #cbd5e1;
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
 }
 
 /* ===================== 創作者與語言智慧分類卡片網格 ===================== */
@@ -1058,10 +1061,11 @@ select {
   block-size: 40px;
   border-radius: 50%;
   border: 0;
-  background: #fff;
-  color: #0f172a;
+  background: var(--accent);
+  color: #fff;
   cursor: pointer;
   flex-shrink: 0;
+  box-shadow: 0 4px 12px var(--accent-soft);
 }
 
 .play-hero-btn--lg {
@@ -1240,11 +1244,11 @@ select {
 
 .icon-btn.is-highlighted,
 .accent-icon {
-  color: #818cf8;
+  color: var(--accent);
 }
 
 .fav-btn.is-active {
-  color: #fb7185;
+  color: #e11d48;
 }
 
 .danger-hover:hover:not(:disabled) {
@@ -1405,13 +1409,13 @@ dialog::backdrop {
   font-size: 0.68rem;
   padding: 0.08rem 0.42rem;
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.2);
-  color: #6ee7b7;
+  background: rgba(5, 150, 105, 0.14);
+  color: #047857;
 }
 
 .status-pill--muted {
-  background: rgba(148, 163, 184, 0.2);
-  color: #cbd5e1;
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
 }
 
 .mode-card-desc {
@@ -1469,7 +1473,7 @@ dialog::backdrop {
   block-size: 68px;
   border-radius: 50%;
   background: var(--bg-active);
-  color: #a5b4fc;
+  color: var(--accent);
   margin-block-end: 0.85rem;
 }
 
@@ -1500,7 +1504,7 @@ dialog::backdrop {
   z-index: 60;
   display: grid;
   place-items: center;
-  background: rgba(11, 17, 32, 0.86);
+  background: rgba(248, 250, 252, 0.88);
   backdrop-filter: blur(6px);
   pointer-events: none;
 }
@@ -1514,7 +1518,8 @@ dialog::backdrop {
   border-radius: var(--radius-lg);
   border: 2px dashed var(--accent);
   background: var(--bg-surface);
-  color: #c7d2fe;
+  color: var(--accent);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.12);
 }
 
 .toast-banner {
@@ -1526,11 +1531,11 @@ dialog::backdrop {
   align-items: safe center;
   gap: 0.45rem;
   max-inline-size: calc(100% - 2rem);
-  padding: 0.6rem 0.9rem;
+  padding: 0.65rem 0.95rem;
   border-radius: var(--radius-md);
-  background: #1e293b;
-  border: 1px solid rgba(99, 102, 241, 0.45);
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+  background: #0f172a;
+  color: #f8fafc;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
   font-size: 0.84rem;
 }
 
@@ -1675,7 +1680,8 @@ dialog::backdrop {
   .pill-chip.is-active {
     background: var(--bg-active);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--accent);
+    font-weight: 600;
   }
 
   .pill-chip--add {
@@ -1736,7 +1742,7 @@ dialog::backdrop {
   }
 
   .mobile-nav-btn.is-active {
-    color: #a5b4fc;
+    color: var(--accent);
     font-weight: 600;
   }
 
@@ -1747,59 +1753,102 @@ dialog::backdrop {
 }
 
 
-/* ===================== v2.0 多主題色票（純黑 AMOLED / 柔光淺色） ===================== */
-:root[data-theme='amoled'] {
-  --bg-base: #000000;
-  --bg-surface: #0a0a0c;
-  --bg-elevated: #141418;
-  --bg-hover: rgba(255, 255, 255, 0.08);
-  --bg-active: rgba(99, 102, 241, 0.22);
-  --border-subtle: rgba(255, 255, 255, 0.1);
+/* ===================== v2.1 四款清爽明亮主題色票（零深色模式） ===================== */
+:root[data-theme='cream'] {
+  --bg-base: #faf5ed;
+  --bg-surface: #fffdf9;
+  --bg-elevated: #f3eadc;
+  --bg-bar: rgba(255, 253, 249, 0.94);
+  --bg-hover: rgba(120, 72, 32, 0.06);
+  --bg-active: rgba(194, 106, 59, 0.13);
+  --border-subtle: rgba(120, 72, 32, 0.12);
+  --text-primary: #2c2118;
+  --text-secondary: #6b5644;
+  --text-muted: #8c7561;
+  --accent: #c26a3b;
+  --accent-hover: #a65529;
+  --accent-soft: rgba(194, 106, 59, 0.15);
+  --accent-pink: #e09145;
 }
 
-:root[data-theme='light'] {
-  color-scheme: light;
-  --bg-base: #f8fafc;
+:root[data-theme='matcha'] {
+  --bg-base: #f1f8f5;
   --bg-surface: #ffffff;
-  --bg-elevated: #f1f5f9;
-  --bg-hover: rgba(15, 23, 42, 0.06);
-  --bg-active: rgba(99, 102, 241, 0.14);
-  --border-subtle: rgba(15, 23, 42, 0.1);
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
+  --bg-elevated: #e4f2ec;
+  --bg-bar: rgba(255, 255, 255, 0.94);
+  --bg-hover: rgba(13, 148, 136, 0.06);
+  --bg-active: rgba(13, 148, 136, 0.13);
+  --border-subtle: rgba(15, 76, 65, 0.11);
+  --text-primary: #112a24;
+  --text-secondary: #3f635a;
+  --text-muted: #61857c;
+  --accent: #0d9488;
+  --accent-hover: #0f766e;
+  --accent-soft: rgba(13, 148, 136, 0.14);
+  --accent-pink: #34d399;
 }
 
-:root[data-theme='light'] .top-bar {
-  background: rgba(248, 250, 252, 0.92);
+:root[data-theme='sakura'] {
+  --bg-base: #fdf4f7;
+  --bg-surface: #ffffff;
+  --bg-elevated: #fae7ee;
+  --bg-bar: rgba(255, 255, 255, 0.94);
+  --bg-hover: rgba(225, 29, 116, 0.06);
+  --bg-active: rgba(225, 29, 116, 0.12);
+  --border-subtle: rgba(131, 24, 67, 0.1);
+  --text-primary: #2d1622;
+  --text-secondary: #6e4559;
+  --text-muted: #93687d;
+  --accent: #db2777;
+  --accent-hover: #be185d;
+  --accent-soft: rgba(219, 39, 119, 0.13);
+  --accent-pink: #f472b6;
 }
 
-:root[data-theme='light'] .player-bar {
-  background: rgba(255, 255, 255, 0.95);
+.sidebar-theme-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding-block-end: 0.35rem;
 }
 
-:root[data-theme='light'] .play-hero-btn {
-  background: var(--accent);
-  color: #fff;
+.theme-dot-btn {
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--dot-color);
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.15s;
 }
 
-:root[data-theme='light'] .nav-item.is-active,
-:root[data-theme='light'] .pill-chip.is-active {
+.theme-dot-btn:hover {
+  transform: scale(1.12);
+}
+
+.theme-dot-btn.is-active {
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--dot-color);
+}
+
+.player-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--accent-soft);
+  background: var(--accent-soft);
   color: var(--accent);
-}
-
-:root[data-theme='light'] .track-row.is-active .track-name {
-  color: var(--accent);
-}
-
-:root[data-theme='light'] .toast-banner {
-  background: #0f172a;
-  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 /* ===================== v2.0 批次多選列、等化器、頻譜、歌詞與佇列樣式 ===================== */
 .track-row.is-selected {
-  background-color: rgba(99, 102, 241, 0.22);
+  background-color: var(--accent-soft);
 }
 
 .bulk-select-bar {
@@ -1811,13 +1860,14 @@ dialog::backdrop {
   padding: 0.6rem 0.85rem;
   margin-block-end: 0.7rem;
   border-radius: var(--radius-md);
-  background: rgba(99, 102, 241, 0.16);
-  border: 1px solid rgba(99, 102, 241, 0.42);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 .bulk-select-count {
   font-size: 0.86rem;
   font-weight: 700;
+  color: var(--text-primary);
 }
 
 .bulk-select-actions {
@@ -1825,21 +1875,6 @@ dialog::backdrop {
   flex-wrap: wrap;
   align-items: safe center;
   gap: 0.4rem;
-}
-
-.player-status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-  border: 1px solid rgba(99, 102, 241, 0.45);
-  background: rgba(99, 102, 241, 0.18);
-  color: #c7d2fe;
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
 }
 
 .expanded-tools-row {

@@ -72,7 +72,7 @@ export type SortOrder = 'asc' | 'desc';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
-export type ThemeMode = 'midnight' | 'amoled' | 'light';
+export type ThemeMode = 'daylight' | 'cream' | 'matcha' | 'sakura';
 
 export type NavigationTab =
   | { kind: 'all' }
