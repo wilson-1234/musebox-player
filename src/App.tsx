@@ -199,12 +199,20 @@ export const App: React.FC = () => {
     [showToast]
   );
 
+  const handlePlaybackError = useCallback(
+    (track: Track | undefined) => {
+      showToast(`「${track?.title || '目前音檔'}」讀取中斷或格式損毀，已自動跳至下一首`);
+    },
+    [showToast]
+  );
+
   const player = useAudioPlayer({
     repository,
     allTracks: tracks,
     onTrackPlayed: (id) => void handleTrackPlayed(id),
     onDurationResolved: (id, dur) => void handleDurationResolved(id, dur),
     onTrackSourceMissing: handleTrackSourceMissing,
+    onPlaybackError: handlePlaybackError,
   });
 
   useEffect(() => {

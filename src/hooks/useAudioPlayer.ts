@@ -9,6 +9,7 @@ interface UseAudioPlayerOptions {
   onTrackPlayed?: (trackId: string) => void;
   onDurationResolved?: (trackId: string, durationSec: number) => void;
   onTrackSourceMissing?: (track: Track | undefined) => void;
+  onPlaybackError?: (track: Track | undefined) => void;
 }
 
 export function useAudioPlayer({
@@ -17,9 +18,11 @@ export function useAudioPlayer({
   onTrackPlayed,
   onDurationResolved,
   onTrackSourceMissing,
+  onPlaybackError,
 }: UseAudioPlayerOptions) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
+  const consecutiveErrorRef = useRef(0);
 
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
   const [baseQueueIds, setBaseQueueIds] = useState<string[]>([]);
@@ -48,17 +51,28 @@ export function useAudioPlayer({
     return raw.filter((id) => trackMap.has(id));
   }, [isShuffle, shuffledQueueIds, baseQueueIds, trackMap]);
 
-  // 初始化單一持久化 Audio 實例，確保 Android 鎖屏背景自動換歌不中斷
+  // 將持久化 <audio> 掛載於 DOM，避免 Android 背景節電機制將游離的 Audio 物件休眠回收
   useEffect(() => {
-    if (!audioRef.current) {
-      const audio = new Audio();
+    let mountedEl = audioRef.current;
+    if (!mountedEl) {
+      const audio = document.createElement('audio');
       audio.preload = 'auto';
+      audio.setAttribute('playsinline', '');
+      audio.style.display = 'none';
+      document.body.appendChild(audio);
       audioRef.current = audio;
+      mountedEl = audio;
     }
     return () => {
       if (activeObjectUrlRef.current) {
         repository.releaseTrackAudioUrl(activeObjectUrlRef.current);
         activeObjectUrlRef.current = null;
+      }
+      if (mountedEl && mountedEl.parentNode) {
+        mountedEl.pause();
+        mountedEl.removeAttribute('src');
+        mountedEl.parentNode.removeChild(mountedEl);
+        audioRef.current = null;
       }
     };
   }, [repository]);
@@ -110,6 +124,7 @@ export function useAudioPlayer({
       if (autoPlay) {
         try {
           await audio.play();
+          consecutiveErrorRef.current = 0;
           setIsPlaying(true);
           onTrackPlayed?.(trackId);
         } catch {
@@ -296,15 +311,30 @@ export function useAudioPlayer({
         }
       }
     };
-    const handlePlay = () => setIsPlaying(true);
+    const handlePlay = () => {
+      consecutiveErrorRef.current = 0;
+      setIsPlaying(true);
+    };
     const handlePause = () => setIsPlaying(false);
     const handleEnded = () => playNext(true);
+    const handleError = () => {
+      if (!audio.src) return;
+      consecutiveErrorRef.current += 1;
+      onPlaybackError?.(currentTrack ?? undefined);
+      // 遇到單一損毀音檔或解碼中斷時自動跳至下一首（連續失敗超過 5 首才停止避免無窮迴圈）
+      if (consecutiveErrorRef.current <= 5) {
+        window.setTimeout(() => playNext(true), 450);
+      } else {
+        setIsPlaying(false);
+      }
+    };
 
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
     audio.addEventListener('play', handlePlay);
     audio.addEventListener('pause', handlePause);
     audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('error', handleError);
 
     return () => {
       audio.removeEventListener('timeupdate', handleTimeUpdate);
@@ -312,8 +342,9 @@ export function useAudioPlayer({
       audio.removeEventListener('play', handlePlay);
       audio.removeEventListener('pause', handlePause);
       audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('error', handleError);
     };
-  }, [currentTrack?.duration, currentTrackId, onDurationResolved, playNext]);
+  }, [currentTrack, currentTrackId, onDurationResolved, onPlaybackError, playNext]);
 
   // 綁定 Media Session API：支援 Android 鎖定畫面 / 通知列 / 藍牙耳機與 Windows 媒體鍵
   useEffect(() => {
@@ -348,8 +379,20 @@ export function useAudioPlayer({
       }
     };
 
-    safeSetHandler('play', () => void togglePlayPause());
-    safeSetHandler('pause', () => void togglePlayPause());
+    safeSetHandler('play', () => {
+      const audio = audioRef.current;
+      if (audio && audio.src) {
+        void audio.play().catch(() => {});
+      } else {
+        void togglePlayPause();
+      }
+    });
+    safeSetHandler('pause', () => {
+      const audio = audioRef.current;
+      if (audio && !audio.paused) {
+        audio.pause();
+      }
+    });
     safeSetHandler('previoustrack', () => playPrev());
     safeSetHandler('nexttrack', () => playNext(false));
     safeSetHandler('seekbackward', (details) => seekBy(-(details.seekOffset || 10)));

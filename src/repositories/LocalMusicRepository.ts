@@ -737,12 +737,30 @@ export class LocalMusicRepository implements IMusicRepository {
     return { syncedCount, needsPermission: false };
   }
 
+  /**
+   * 將目前「單一正在播放的曲目」讀入獨立記憶體 Blob（僅佔 ~3–8MB，切歌時立即釋放），
+   * 徹底防止 Android SAF (ExternalStorageProvider) 在鎖屏背景播放到一半關閉底層檔案控制代碼導致音樂突然中斷！
+   */
+  private async toStablePlaybackObjectUrl(blobOrFile: Blob): Promise<string> {
+    // 超過 80MB 的超大無損 WAV 直接建立 URL 避免佔用過高記憶體；一般 MP3/M4A/FLAC 一律實體化進獨立記憶體緩衝
+    if (blobOrFile.size > 0 && blobOrFile.size <= 80 * 1024 * 1024) {
+      try {
+        const buf = await blobOrFile.arrayBuffer();
+        const ownedBlob = new Blob([buf], { type: blobOrFile.type || 'audio/mpeg' });
+        return URL.createObjectURL(ownedBlob);
+      } catch {
+        // fallback to direct URL
+      }
+    }
+    return URL.createObjectURL(blobOrFile);
+  }
+
   async getTrackAudioUrl(trackId: string): Promise<string | null> {
     const sessionLoader = this.sessionBlobLoaders.get(trackId);
     if (sessionLoader) {
       try {
         const blob = await sessionLoader();
-        return URL.createObjectURL(blob);
+        return await this.toStablePlaybackObjectUrl(blob);
       } catch {
         // continue fallback
       }
@@ -778,12 +796,12 @@ export class LocalMusicRepository implements IMusicRepository {
           if (perm === 'granted') {
             const file = await h.getFile();
             void this.lazyUpdateTrackFromFile(trackId, file);
-            return URL.createObjectURL(file);
+            return await this.toStablePlaybackObjectUrl(file);
           }
         } else {
           const file = await handleRecord.handle.getFile();
           void this.lazyUpdateTrackFromFile(trackId, file);
-          return URL.createObjectURL(file);
+          return await this.toStablePlaybackObjectUrl(file);
         }
       } catch {
         // fallback to audioBlobs
@@ -792,7 +810,7 @@ export class LocalMusicRepository implements IMusicRepository {
 
     const record = await db.get('audioBlobs', trackId);
     if (!record?.blob) return null;
-    return URL.createObjectURL(record.blob);
+    return await this.toStablePlaybackObjectUrl(record.blob);
   }
 
   private async lazyUpdateTrackFromFile(trackId: string, file: File): Promise<void> {
