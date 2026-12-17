@@ -7,6 +7,7 @@ import {
   buildTrackFromNameInstant,
   isSupportedAudioFile,
   parseAudioHeaderEnrichment,
+  sniffAudioMimeFromBytes,
   withTimeout,
 } from '../utils/audioParser';
 import {
@@ -738,19 +739,29 @@ export class LocalMusicRepository implements IMusicRepository {
   }
 
   /**
-   * 將目前「單一正在播放的曲目」讀入獨立記憶體 Blob（僅佔 ~3–8MB，切歌時立即釋放），
-   * 徹底防止 Android SAF (ExternalStorageProvider) 在鎖屏背景播放到一半關閉底層檔案控制代碼導致音樂突然中斷！
+   * 將目前「單一正在播放的曲目」讀入獨立記憶體 Blob，並依前 12 Bytes 魔數自動校正真實容器 MIME
+   * （修復副檔名寫 .mp3 但實際為 MP4/M4A 或 WebM 的音檔播到一半解碼中斷的問題）。
    */
   private async toStablePlaybackObjectUrl(blobOrFile: Blob): Promise<string> {
-    // 超過 80MB 的超大無損 WAV 直接建立 URL 避免佔用過高記憶體；一般 MP3/M4A/FLAC 一律實體化進獨立記憶體緩衝
     if (blobOrFile.size > 0 && blobOrFile.size <= 80 * 1024 * 1024) {
       try {
         const buf = await blobOrFile.arrayBuffer();
-        const ownedBlob = new Blob([buf], { type: blobOrFile.type || 'audio/mpeg' });
+        const header = new Uint8Array(buf, 0, Math.min(12, buf.byteLength));
+        const realMime = sniffAudioMimeFromBytes(header);
+        const ownedBlob = new Blob([buf], { type: realMime });
         return URL.createObjectURL(ownedBlob);
       } catch {
-        // fallback to direct URL
+        // fallback below
       }
+    }
+    try {
+      const headBuf = await blobOrFile.slice(0, 12).arrayBuffer();
+      const realMime = sniffAudioMimeFromBytes(new Uint8Array(headBuf));
+      if (realMime && realMime !== blobOrFile.type) {
+        return URL.createObjectURL(blobOrFile.slice(0, blobOrFile.size, realMime));
+      }
+    } catch {
+      // ignore
     }
     return URL.createObjectURL(blobOrFile);
   }

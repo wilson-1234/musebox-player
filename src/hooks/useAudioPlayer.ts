@@ -182,17 +182,27 @@ export function useAudioPlayer({
     }
 
     if (audio.paused) {
+      // 若底層音訊元素曾發生解碼錯誤或來源失效，按播放時重新載入目前這首歌（不跳下一首！）
+      if (audio.error || !audio.src) {
+        const resumePos = currentTime;
+        await loadAndPlayTrack(currentTrackId, true);
+        if (resumePos > 2 && audioRef.current && Number.isFinite(audioRef.current.duration)) {
+          audioRef.current.currentTime = Math.min(resumePos, Math.max(0, audioRef.current.duration - 2));
+        }
+        return;
+      }
       try {
         await audio.play();
         setIsPlaying(true);
       } catch {
-        setIsPlaying(false);
+        // 播放失敗時嘗試重新載入目前曲目
+        await loadAndPlayTrack(currentTrackId, true);
       }
     } else {
       audio.pause();
       setIsPlaying(false);
     }
-  }, [allTracks, currentTrackId, isShuffle, playTrackFromList]);
+  }, [allTracks, currentTime, currentTrackId, isShuffle, loadAndPlayTrack, playTrackFromList]);
 
   const seekTo = useCallback(
     (targetSeconds: number) => {

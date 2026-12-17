@@ -52,6 +52,76 @@ export function guessMimeFromName(name: string): string {
   }
 }
 
+/**
+ * 透過前 12 Bytes 檔案魔數（Magic Bytes）偵測真實音訊容器格式：
+ * 解決 YouTube 下載工具將 MP4(M4A) 或 WebM 檔硬改副檔名為 .mp3，導致瀏覽器誤用 MP3 解碼器而播到一半中斷或跳歌的問題！
+ */
+export function sniffAudioMimeFromBytes(bytes: Uint8Array, fallbackMime = ''): string {
+  if (bytes.length >= 8) {
+    // MP4 / M4A container: bytes[4..7] === 'ftyp'
+    if (
+      bytes[4] === 0x66 &&
+      bytes[5] === 0x74 &&
+      bytes[6] === 0x79 &&
+      bytes[7] === 0x70
+    ) {
+      return 'audio/mp4';
+    }
+  }
+  if (bytes.length >= 4) {
+    // WebM / Matroska EBML header: 1A 45 DF A3
+    if (
+      bytes[0] === 0x1a &&
+      bytes[1] === 0x45 &&
+      bytes[2] === 0xdf &&
+      bytes[3] === 0xa3
+    ) {
+      return 'audio/webm';
+    }
+    // Ogg container: 'OggS'
+    if (
+      bytes[0] === 0x4f &&
+      bytes[1] === 0x67 &&
+      bytes[2] === 0x67 &&
+      bytes[3] === 0x53
+    ) {
+      return 'audio/ogg';
+    }
+    // FLAC: 'fLaC'
+    if (
+      bytes[0] === 0x66 &&
+      bytes[1] === 0x4c &&
+      bytes[2] === 0x61 &&
+      bytes[3] === 0x43
+    ) {
+      return 'audio/flac';
+    }
+    // WAV / RIFF: 'RIFF'
+    if (
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46
+    ) {
+      return 'audio/wav';
+    }
+  }
+  if (bytes.length >= 3) {
+    // ID3v2 MP3: 'ID3'
+    if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+      return 'audio/mpeg';
+    }
+  }
+  if (bytes.length >= 2) {
+    // Raw MPEG audio frame sync: 11111111 111xxxxx
+    if (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) {
+      return 'audio/mpeg';
+    }
+  }
+  // 無法辨識時回傳空字串，讓 Chromium 內建容器探測器自行判斷，絕不強塞錯誤 MIME
+  return fallbackMime || '';
+}
+
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
   return new Promise<T>((resolve) => {
     let settled = false;
