@@ -19,6 +19,56 @@ export interface AbLoopState {
   b: number | null;
 }
 
+const LAST_PLAYBACK_STORAGE_KEY = 'musebox_last_playback_v1';
+
+interface SavedPlaybackSnapshot {
+  trackId: string;
+  currentTime: number;
+  duration: number;
+  queueIds: string[];
+  savedAt: number;
+}
+
+function readSavedPlaybackSnapshot(): SavedPlaybackSnapshot | null {
+  try {
+    const raw = localStorage.getItem(LAST_PLAYBACK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedPlaybackSnapshot>;
+    if (!parsed || typeof parsed.trackId !== 'string' || !parsed.trackId) return null;
+    return {
+      trackId: parsed.trackId,
+      currentTime:
+        typeof parsed.currentTime === 'number' && Number.isFinite(parsed.currentTime) && parsed.currentTime >= 0
+          ? parsed.currentTime
+          : 0,
+      duration:
+        typeof parsed.duration === 'number' && Number.isFinite(parsed.duration) && parsed.duration > 0
+          ? parsed.duration
+          : 0,
+      queueIds: Array.isArray(parsed.queueIds)
+        ? parsed.queueIds.filter((x): x is string => typeof x === 'string')
+        : [],
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedPlaybackSnapshot(snapshot: SavedPlaybackSnapshot): void {
+  try {
+    localStorage.setItem(
+      LAST_PLAYBACK_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        queueIds: snapshot.queueIds.slice(0, 3000),
+      })
+    );
+  } catch {
+    // 忽略儲存空間不足等非致命錯誤
+  }
+}
+
 interface UseAudioPlayerOptions {
   repository: IMusicRepository;
   allTracks: Track[];
@@ -28,6 +78,11 @@ interface UseAudioPlayerOptions {
   onTrackSourceMissing?: (track: Track | undefined) => void;
   onPlaybackError?: (track: Track | undefined) => void;
   onSleepTimerTriggered?: () => void;
+  onPlaybackRestored?: (
+    track: Track,
+    resumeTimeSec: number,
+    status: 'auto_playing' | 'waiting_gesture' | 'needs_permission'
+  ) => void;
 }
 
 export function useAudioPlayer({
@@ -39,12 +94,17 @@ export function useAudioPlayer({
   onTrackSourceMissing,
   onPlaybackError,
   onSleepTimerTriggered,
+  onPlaybackRestored,
 }: UseAudioPlayerOptions) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const consecutiveErrorRef = useRef(0);
   const eqEngineRef = useRef<AudioEqualizerEngine | null>(null);
   const coverCheckedIdsRef = useRef<Set<string>>(new Set());
+  const pendingSeekSecRef = useRef<number | null>(null);
+  const lastSavedAtRef = useRef<number>(0);
+  const restoredForRepoRef = useRef<IMusicRepository | null>(null);
+  const waitingAutoplayGestureRef = useRef(false);
 
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
   const [baseQueueIds, setBaseQueueIds] = useState<string[]>([]);
@@ -205,30 +265,52 @@ export function useAudioPlayer({
   }, []);
 
   const loadAndPlayTrack = useCallback(
-    async (trackId: string, autoPlay = true) => {
+    async (
+      trackId: string,
+      autoPlay = true,
+      options?: { startTime?: number; silentOnMissing?: boolean }
+    ): Promise<'playing' | 'paused' | 'autoplay_blocked' | 'missing'> => {
       const audio = audioRef.current;
-      if (!audio) return;
+      if (!audio) return 'missing';
+
+      const track = trackMap.get(trackId);
+      const startTime =
+        options?.startTime && Number.isFinite(options.startTime) && options.startTime > 0
+          ? options.startTime
+          : 0;
 
       const url = await repository.getTrackAudioUrl(trackId);
       if (!url) {
         setIsPlaying(false);
-        onTrackSourceMissing?.(trackMap.get(trackId));
-        return;
+        if (options?.silentOnMissing) {
+          // 重啟還原時若本機資料夾尚需使用者點擊授權，先靜默還原曲目與進度在播放列上
+          setCurrentTrackId(trackId);
+          setCurrentTime(startTime);
+          if (track?.duration) {
+            setDuration(track.duration);
+          }
+          pendingSeekSecRef.current = startTime > 0 ? startTime : null;
+          return 'missing';
+        }
+        onTrackSourceMissing?.(track);
+        return 'missing';
       }
 
       if (activeObjectUrlRef.current) {
         repository.releaseTrackAudioUrl(activeObjectUrlRef.current);
       }
       activeObjectUrlRef.current = url;
+      waitingAutoplayGestureRef.current = false;
 
       setCurrentTrackId(trackId);
-      setCurrentTime(0);
+      setCurrentTime(startTime);
       setAbLoop({ a: null, b: null });
 
-      const track = trackMap.get(trackId);
       if (track?.duration) {
         setDuration(track.duration);
       }
+
+      pendingSeekSecRef.current = startTime > 0 ? startTime : null;
 
       audio.src = url;
       audio.playbackRate = playbackRate;
@@ -238,6 +320,8 @@ export function useAudioPlayer({
         eqEngineRef.current.ensureAttached(audio, eqSettings);
       }
 
+      let outcome: 'playing' | 'paused' | 'autoplay_blocked' = 'paused';
+
       if (autoPlay) {
         try {
           eqEngineRef.current?.resumeIfNeeded();
@@ -245,8 +329,11 @@ export function useAudioPlayer({
           consecutiveErrorRef.current = 0;
           setIsPlaying(true);
           onTrackPlayed?.(trackId);
-        } catch {
+          outcome = 'playing';
+        } catch (err) {
           setIsPlaying(false);
+          const name = (err as { name?: string })?.name;
+          outcome = name === 'NotAllowedError' ? 'autoplay_blocked' : 'paused';
         }
       } else {
         setIsPlaying(false);
@@ -271,6 +358,8 @@ export function useAudioPlayer({
             // 背景封面擷取失敗不影響播放
           });
       }
+
+      return outcome;
     },
     [
       repository,
@@ -385,23 +474,28 @@ export function useAudioPlayer({
     }
 
     if (audio.paused) {
+      waitingAutoplayGestureRef.current = false;
       eqEngineRef.current?.resumeIfNeeded();
       if (audio.error || !audio.src) {
-        const resumePos = currentTime;
-        await loadAndPlayTrack(currentTrackId, true);
-        if (resumePos > 2 && audioRef.current && Number.isFinite(audioRef.current.duration)) {
-          audioRef.current.currentTime = Math.min(
-            resumePos,
-            Math.max(0, audioRef.current.duration - 2)
-          );
-        }
+        const resumePos = pendingSeekSecRef.current ?? currentTime;
+        await loadAndPlayTrack(currentTrackId, true, { startTime: resumePos });
         return;
       }
       try {
+        if (pendingSeekSecRef.current !== null && Number.isFinite(audio.duration) && audio.duration > 0) {
+          const target =
+            pendingSeekSecRef.current >= audio.duration - 3
+              ? 0
+              : Math.min(pendingSeekSecRef.current, Math.max(0, audio.duration - 2));
+          audio.currentTime = target;
+          setCurrentTime(target);
+          pendingSeekSecRef.current = null;
+        }
         await audio.play();
         setIsPlaying(true);
       } catch {
-        await loadAndPlayTrack(currentTrackId, true);
+        const resumePos = pendingSeekSecRef.current ?? currentTime;
+        await loadAndPlayTrack(currentTrackId, true, { startTime: resumePos });
       }
     } else {
       audio.pause();
@@ -599,6 +693,15 @@ export function useAudioPlayer({
         if (currentTrackId && (!currentTrack?.duration || currentTrack.duration <= 0)) {
           onDurationResolved?.(currentTrackId, audio.duration);
         }
+        if (pendingSeekSecRef.current !== null) {
+          const target =
+            pendingSeekSecRef.current >= audio.duration - 3
+              ? 0
+              : Math.min(pendingSeekSecRef.current, Math.max(0, audio.duration - 2));
+          audio.currentTime = target;
+          setCurrentTime(target);
+          pendingSeekSecRef.current = null;
+        }
       }
     };
     const handlePlay = () => {
@@ -635,6 +738,135 @@ export function useAudioPlayer({
       audio.removeEventListener('error', handleError);
     };
   }, [abLoop.a, abLoop.b, currentTrack, currentTrackId, onDurationResolved, onPlaybackError, playNext]);
+
+  // v1.15：自動保存當前播放曲目、精準進度秒數與佇列（每 2 秒節流＋離開/暫停即時保存）
+  const persistCurrentSnapshot = useCallback(() => {
+    if (!currentTrackId) return;
+    const audio = audioRef.current;
+    const liveTime =
+      audio && Number.isFinite(audio.currentTime) && audio.currentTime > 0
+        ? audio.currentTime
+        : currentTime;
+    const liveDur =
+      audio && Number.isFinite(audio.duration) && audio.duration > 0
+        ? audio.duration
+        : duration;
+    writeSavedPlaybackSnapshot({
+      trackId: currentTrackId,
+      currentTime: liveTime,
+      duration: liveDur,
+      queueIds: baseQueueIds.length > 0 ? baseQueueIds : allTracks.map((t) => t.id),
+      savedAt: Date.now(),
+    });
+    lastSavedAtRef.current = Date.now();
+  }, [allTracks, baseQueueIds, currentTime, currentTrackId, duration]);
+
+  useEffect(() => {
+    if (!currentTrackId) return;
+    const now = Date.now();
+    if (now - lastSavedAtRef.current >= 2000 || !isPlaying) {
+      persistCurrentSnapshot();
+    }
+  }, [currentTrackId, currentTime, isPlaying, persistCurrentSnapshot]);
+
+  useEffect(() => {
+    const handleBeforeLeave = () => persistCurrentSnapshot();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        persistCurrentSnapshot();
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeLeave);
+    window.addEventListener('pagehide', handleBeforeLeave);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeLeave);
+      window.removeEventListener('pagehide', handleBeforeLeave);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [persistCurrentSnapshot]);
+
+  // v1.15：重啟或重新打開播放器時，自動從上次播放的歌曲與進度繼續播放
+  useEffect(() => {
+    if (allTracks.length === 0) return;
+    if (restoredForRepoRef.current === repository) return;
+    restoredForRepoRef.current = repository;
+
+    if (currentTrackId) return;
+
+    const saved = readSavedPlaybackSnapshot();
+    if (!saved) return;
+
+    const savedTrack = trackMap.get(saved.trackId);
+    if (!savedTrack) return;
+
+    const validQueue = saved.queueIds.filter((id) => trackMap.has(id));
+    const queue = validQueue.length > 0 ? validQueue : allTracks.map((t) => t.id);
+    setBaseQueueIds(queue);
+    if (isShuffle) {
+      setShuffledQueueIds(buildShuffledOrder(queue, saved.trackId));
+    }
+
+    const resumeTime =
+      saved.duration > 0 && saved.currentTime >= saved.duration - 3 ? 0 : saved.currentTime;
+
+    let disposed = false;
+    let cleanupGesture: (() => void) | null = null;
+
+    void loadAndPlayTrack(saved.trackId, true, {
+      startTime: resumeTime,
+      silentOnMissing: true,
+    }).then((outcome) => {
+      if (disposed) return;
+      if (outcome === 'playing') {
+        onPlaybackRestored?.(savedTrack, resumeTime, 'auto_playing');
+      } else if (outcome === 'autoplay_blocked') {
+        waitingAutoplayGestureRef.current = true;
+        onPlaybackRestored?.(savedTrack, resumeTime, 'waiting_gesture');
+
+        const resumeOnFirstGesture = () => {
+          if (!waitingAutoplayGestureRef.current) {
+            cleanupGesture?.();
+            return;
+          }
+          waitingAutoplayGestureRef.current = false;
+          cleanupGesture?.();
+          const audio = audioRef.current;
+          if (audio && audio.paused && audio.src) {
+            eqEngineRef.current?.resumeIfNeeded();
+            void audio
+              .play()
+              .then(() => setIsPlaying(true))
+              .catch(() => {
+                // 若仍失敗交由使用者手動按播放鍵
+              });
+          }
+        };
+
+        window.addEventListener('pointerdown', resumeOnFirstGesture, { once: true, capture: true });
+        window.addEventListener('keydown', resumeOnFirstGesture, { once: true, capture: true });
+        cleanupGesture = () => {
+          window.removeEventListener('pointerdown', resumeOnFirstGesture, { capture: true });
+          window.removeEventListener('keydown', resumeOnFirstGesture, { capture: true });
+        };
+      } else if (outcome === 'missing') {
+        onPlaybackRestored?.(savedTrack, resumeTime, 'needs_permission');
+      }
+    });
+
+    return () => {
+      disposed = true;
+      cleanupGesture?.();
+    };
+  }, [
+    allTracks,
+    currentTrackId,
+    isShuffle,
+    loadAndPlayTrack,
+    onPlaybackRestored,
+    repository,
+    trackMap,
+  ]);
 
   // 綁定 Media Session API
   useEffect(() => {

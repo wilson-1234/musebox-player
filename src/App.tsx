@@ -363,6 +363,28 @@ export const App: React.FC = () => {
     showToast('🌙 睡眠定時時間到，已自動暫停播放，晚安！');
   }, [showToast]);
 
+  const handlePlaybackRestored = useCallback(
+    (
+      track: Track,
+      resumeTimeSec: number,
+      status: 'auto_playing' | 'waiting_gesture' | 'needs_permission'
+    ) => {
+      const mm = Math.floor(resumeTimeSec / 60);
+      const ss = Math.floor(resumeTimeSec % 60)
+        .toString()
+        .padStart(2, '0');
+      const posLabel = resumeTimeSec >= 1 ? ` (${mm}:${ss})` : '';
+      if (status === 'auto_playing') {
+        showToast(`▶️ 已從上次進度繼續播放：《${track.title}》${posLabel}`);
+      } else if (status === 'waiting_gesture') {
+        showToast(`⏯️ 已恢復上次播放：《${track.title}》${posLabel}，點擊任意處即可繼續`);
+      } else {
+        showToast(`⏯️ 已恢復上次曲目：《${track.title}》${posLabel}，按播放鍵即可繼續`);
+      }
+    },
+    [showToast]
+  );
+
   const player = useAudioPlayer({
     repository,
     allTracks: tracks,
@@ -372,6 +394,7 @@ export const App: React.FC = () => {
     onTrackSourceMissing: handleTrackSourceMissing,
     onPlaybackError: handlePlaybackError,
     onSleepTimerTriggered: handleSleepTimerTriggered,
+    onPlaybackRestored: handlePlaybackRestored,
   });
 
   // 隨專輯封面動態取色 (v1.12)：有內嵌封面時即時萃取真實封面主色，無封面時自動呼應漸層封面主色
