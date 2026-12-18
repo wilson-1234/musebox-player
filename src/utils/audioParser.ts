@@ -420,3 +420,27 @@ export async function parseAudioHeaderEnrichment(
     lyrics: lyricsText,
   };
 }
+
+/**
+ * 播放時背景自動補抓真實專輯封面 (v1.14)：
+ * 從已在記憶體中的音檔 Blob 完整解析內嵌圖片（相容 MP4/M4A 尾端 moov 與 ID3v2 APIC），
+ * 壓縮為輕量 DataURL 後回傳，不阻塞音訊播放。
+ */
+export async function extractCoverFromAudioBlob(blob: Blob): Promise<string | null> {
+  try {
+    const metadata = await withTimeout(
+      parseBlob(blob, {
+        duration: false,
+        skipCovers: false,
+      }),
+      2500,
+      null
+    );
+    const pic = metadata?.common.picture?.[0];
+    if (!pic?.data) return null;
+    const dataUrl = await compressCoverPictureSafe(pic.data, pic.format);
+    return dataUrl || null;
+  } catch {
+    return null;
+  }
+}

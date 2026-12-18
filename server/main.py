@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 AUDIO_EXTENSIONS = {
     ".mp3",
@@ -551,9 +552,18 @@ async def import_backup(request: Request):
     return JSONResponse({"playlistsImported": imported_pl, "tracksUpdated": 0})
 
 
+# v1.14：直接託管已建置的前端靜態網頁 (dist/)，讓 Android 手機透過區網或 Tailscale 直連 http://IP:8000，
+# 徹底避開 HTTPS -> HTTP Mixed Content 阻擋，開網頁即自動串流 1,784+ 首曲庫！
+DIST_DIR = Path(__file__).resolve().parent.parent / "dist"
+if DIST_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(DIST_DIR), html=True), name="frontend")
+
+
 if __name__ == "__main__":
     import uvicorn
 
     port = int(os.environ.get("MUSEBOX_PORT", "8000"))
     print(f"MuseBox 方案 A 主機啟動中 | 音樂目錄：{MUSIC_DIR} | Port: {port}")
+    if DIST_DIR.is_dir():
+        print(f"已同時託管前端播放器頁面：{DIST_DIR}")
     uvicorn.run(app, host="0.0.0.0", port=port)

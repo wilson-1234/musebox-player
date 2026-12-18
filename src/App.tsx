@@ -234,6 +234,35 @@ export const App: React.FC = () => {
     })();
   }, [reloadData, repository, triggerRealFileDateSync]);
 
+  // v1.14：若網頁直接由方案 A FastAPI 主機託管開啟（例如手機直連 http://IP:8000），自動切換為方案 A 串流模式
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const origin = window.location.origin;
+    if (!origin.startsWith('http') || origin.includes('github.io')) return;
+
+    let cancelled = false;
+    void fetch(`${origin}/api/health`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.status === 'ok' && typeof data.trackCount === 'number') {
+          const remote = new RemoteStreamRepository(origin);
+          setRemoteServerUrl(origin);
+          setStorageMode('remote');
+          setRepository(remote);
+          localStorage.setItem('musebox_remote_url', origin);
+          showToast(`已自動連線方案 A 個人主機（${data.trackCount} 首曲目即時串流）`);
+        }
+      })
+      .catch(() => {
+        // 非方案 A 主機，維持本機方案 B 模式
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
@@ -303,6 +332,16 @@ export const App: React.FC = () => {
     [repository]
   );
 
+  const handleCoverResolved = useCallback(
+    async (trackId: string, coverDataUrl: string) => {
+      setTracks((prev) =>
+        prev.map((t) => (t.id === trackId ? { ...t, coverDataUrl } : t))
+      );
+      await repository.updateTrackMetadata(trackId, { coverDataUrl });
+    },
+    [repository]
+  );
+
   const handleTrackSourceMissing = useCallback(
     (track: Track | undefined) => {
       showToast(
@@ -329,6 +368,7 @@ export const App: React.FC = () => {
     allTracks: tracks,
     onTrackPlayed: (id) => void handleTrackPlayed(id),
     onDurationResolved: (id, dur) => void handleDurationResolved(id, dur),
+    onCoverResolved: (id, coverDataUrl) => void handleCoverResolved(id, coverDataUrl),
     onTrackSourceMissing: handleTrackSourceMissing,
     onPlaybackError: handlePlaybackError,
     onSleepTimerTriggered: handleSleepTimerTriggered,

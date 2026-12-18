@@ -10,6 +10,7 @@ import {
   saveEqSettings,
 } from '../utils/equalizer';
 import { buildShuffledOrder } from '../utils/sorter';
+import { extractCoverFromAudioBlob } from '../utils/audioParser';
 
 export type SleepTimerMode = 'off' | 'countdown' | 'end_of_track';
 
@@ -23,6 +24,7 @@ interface UseAudioPlayerOptions {
   allTracks: Track[];
   onTrackPlayed?: (trackId: string) => void;
   onDurationResolved?: (trackId: string, durationSec: number) => void;
+  onCoverResolved?: (trackId: string, coverDataUrl: string) => void;
   onTrackSourceMissing?: (track: Track | undefined) => void;
   onPlaybackError?: (track: Track | undefined) => void;
   onSleepTimerTriggered?: () => void;
@@ -33,6 +35,7 @@ export function useAudioPlayer({
   allTracks,
   onTrackPlayed,
   onDurationResolved,
+  onCoverResolved,
   onTrackSourceMissing,
   onPlaybackError,
   onSleepTimerTriggered,
@@ -41,6 +44,7 @@ export function useAudioPlayer({
   const activeObjectUrlRef = useRef<string | null>(null);
   const consecutiveErrorRef = useRef(0);
   const eqEngineRef = useRef<AudioEqualizerEngine | null>(null);
+  const coverCheckedIdsRef = useRef<Set<string>>(new Set());
 
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
   const [baseQueueIds, setBaseQueueIds] = useState<string[]>([]);
@@ -247,8 +251,36 @@ export function useAudioPlayer({
       } else {
         setIsPlaying(false);
       }
+
+      // v1.14：本機曲目若尚無內嵌封面，於播放啟動後背景零延遲補抓並持久化
+      if (
+        url.startsWith('blob:') &&
+        !track?.coverDataUrl &&
+        !coverCheckedIdsRef.current.has(trackId)
+      ) {
+        coverCheckedIdsRef.current.add(trackId);
+        void fetch(url)
+          .then((res) => res.blob())
+          .then((blob) => extractCoverFromAudioBlob(blob))
+          .then((coverDataUrl) => {
+            if (coverDataUrl) {
+              onCoverResolved?.(trackId, coverDataUrl);
+            }
+          })
+          .catch(() => {
+            // 背景封面擷取失敗不影響播放
+          });
+      }
     },
-    [repository, trackMap, playbackRate, eqSettings, onTrackPlayed, onTrackSourceMissing]
+    [
+      repository,
+      trackMap,
+      playbackRate,
+      eqSettings,
+      onTrackPlayed,
+      onCoverResolved,
+      onTrackSourceMissing,
+    ]
   );
 
   const playTrackFromList = useCallback(
