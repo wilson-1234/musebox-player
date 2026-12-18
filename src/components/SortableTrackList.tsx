@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   DndContext,
   DragEndEvent,
@@ -32,7 +32,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, Track } from '../types/music';
+import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, ListDensity, Track } from '../types/music';
 import { formatDate } from '../utils/formatters';
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
@@ -41,6 +41,8 @@ interface SortableTrackListProps {
   tracks: Track[];
   currentTrackId: string | null;
   isPlaying: boolean;
+  /** 清單顯示密度（緊湊 / 標準 / 寬鬆），搭配虛擬滾動使用固定行高 */
+  density?: ListDensity;
   /** 是否開啟歌單內自訂拖曳＆上下移順序模式 */
   allowCustomReorder?: boolean;
   /** 若在自訂歌單檢視內，垃圾桶按鈕代表「從歌單移除」而非刪除檔案 */
@@ -314,10 +316,19 @@ const SortableTrackRow: React.FC<RowProps> = ({
   );
 };
 
+const DENSITY_ROW_STRIDE: Record<ListDensity, number> = {
+  compact: 42, // 40px 列高 + 2px gap
+  standard: 58, // 56px 列高 + 2px gap
+  comfortable: 72, // 70px 列高 + 2px gap
+};
+
+const VIRTUAL_OVERSCAN = 14;
+
 export const SortableTrackList: React.FC<SortableTrackListProps> = ({
   tracks,
   currentTrackId,
   isPlaying,
+  density = 'compact',
   allowCustomReorder = false,
   isInsidePlaylist = false,
   isSelectionMode = false,
@@ -334,13 +345,81 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
   onSelectArtist,
 }) => {
   const [menuTrackId, setMenuTrackId] = useState<string | null>(null);
-  const [visibleLimit, setVisibleLimit] = useState(120);
+  const listBodyRef = useRef<HTMLDivElement | null>(null);
 
-  // 非拖曳自訂歌單模式下採分段渲染，確保匯入數百至上千首歌時手機滑動依然 60fps 順暢
-  const renderedTracks =
-    allowCustomReorder || tracks.length <= visibleLimit
-      ? tracks
-      : tracks.slice(0, visibleLimit);
+  // 非拖曳自訂歌單模式下啟用虛擬滾動（Virtual List），1,800+ 首歌免分頁直接一路滑到底
+  const isVirtualized = !allowCustomReorder && tracks.length > 80;
+  const rowStride = DENSITY_ROW_STRIDE[density];
+
+  const [virtualRange, setVirtualRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: Math.min(tracks.length, 60),
+  });
+
+  useEffect(() => {
+    if (!isVirtualized) return;
+    const bodyEl = listBodyRef.current;
+    if (!bodyEl) return;
+
+    const scrollContainer = (bodyEl.closest('.app-main') as HTMLElement | null) ?? null;
+    let rafId = 0;
+
+    const computeRange = () => {
+      rafId = 0;
+      const bodyRect = bodyEl.getBoundingClientRect();
+      let visibleTop = 0;
+      let viewportHeight = window.innerHeight || 800;
+
+      if (scrollContainer) {
+        const scRect = scrollContainer.getBoundingClientRect();
+        visibleTop = Math.max(0, scRect.top - bodyRect.top);
+        viewportHeight = scRect.height || viewportHeight;
+      } else {
+        visibleTop = Math.max(0, -bodyRect.top);
+      }
+
+      const start = Math.max(0, Math.floor(visibleTop / rowStride) - VIRTUAL_OVERSCAN);
+      const end = Math.min(
+        tracks.length,
+        Math.ceil((visibleTop + viewportHeight) / rowStride) + VIRTUAL_OVERSCAN
+      );
+
+      setVirtualRange((prev) =>
+        prev.start === start && prev.end === end ? prev : { start, end }
+      );
+    };
+
+    const scheduleCompute = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(computeRange);
+      }
+    };
+
+    computeRange();
+
+    const target: EventTarget = scrollContainer ?? window;
+    target.addEventListener('scroll', scheduleCompute, { passive: true });
+    window.addEventListener('resize', scheduleCompute, { passive: true });
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && scrollContainer) {
+      resizeObserver = new ResizeObserver(scheduleCompute);
+      resizeObserver.observe(scrollContainer);
+    }
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      target.removeEventListener('scroll', scheduleCompute);
+      window.removeEventListener('resize', scheduleCompute);
+      resizeObserver?.disconnect();
+    };
+  }, [isVirtualized, tracks.length, rowStride]);
+
+  const startIndex = isVirtualized ? Math.min(virtualRange.start, tracks.length) : 0;
+  const endIndex = isVirtualized ? Math.min(virtualRange.end, tracks.length) : tracks.length;
+  const renderedTracks = isVirtualized ? tracks.slice(startIndex, endIndex) : tracks;
+  const topSpacerPx = isVirtualized ? startIndex * rowStride : 0;
+  const bottomSpacerPx = isVirtualized ? Math.max(0, (tracks.length - endIndex) * rowStride) : 0;
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -378,8 +457,12 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
   const menuTrackIndex = menuTrackId ? tracks.findIndex((t) => t.id === menuTrackId) : -1;
   const menuTrack = menuTrackIndex >= 0 ? tracks[menuTrackIndex] : null;
 
+  const effectiveReorder = allowCustomReorder && !isSelectionMode;
+
   return (
-    <div className="track-list-container">
+    <div
+      className={`track-list-container density-${density} ${effectiveReorder ? 'is-reorder-mode' : ''}`}
+    >
       <div className="track-list-header">
         <div className="track-col-leading">#</div>
         <div className="track-col-main">歌曲名稱 / 創作者 / 語言</div>
@@ -396,18 +479,30 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
           items={renderedTracks.map((t) => t.id)}
           strategy={verticalListSortingStrategy}
         >
-          <div className="track-list-body">
-            {renderedTracks.map((track, idx) => {
+          <div
+            ref={listBodyRef}
+            className="track-list-body"
+            style={
+              isVirtualized
+                ? {
+                    paddingBlockStart: `${topSpacerPx}px`,
+                    paddingBlockEnd: `${bottomSpacerPx}px`,
+                  }
+                : undefined
+            }
+          >
+            {renderedTracks.map((track, localIdx) => {
+              const globalIdx = startIndex + localIdx;
               const isActive = track.id === currentTrackId;
               return (
                 <SortableTrackRow
                   key={track.id}
                   track={track}
-                  index={idx}
+                  index={globalIdx}
                   total={tracks.length}
                   isActive={isActive}
                   isPlaying={isPlaying}
-                  allowCustomReorder={allowCustomReorder && !isSelectionMode}
+                  allowCustomReorder={effectiveReorder}
                   isInsidePlaylist={isInsidePlaylist}
                   isSelectionMode={isSelectionMode}
                   isSelected={Boolean(selectedTrackIds?.has(track.id))}
@@ -420,8 +515,8 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                     }
                   }}
                   onMoveStep={
-                    allowCustomReorder && !isSelectionMode
-                      ? (delta) => handleMoveStep(idx, delta)
+                    effectiveReorder
+                      ? (delta) => handleMoveStep(globalIdx, delta)
                       : undefined
                   }
                   onPlayNext={onPlayNext ? () => onPlayNext(track) : undefined}
@@ -437,18 +532,6 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
           </div>
         </SortableContext>
       </DndContext>
-
-      {!allowCustomReorder && tracks.length > visibleLimit && (
-        <div className="load-more-wrap">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setVisibleLimit((prev) => prev + 150)}
-          >
-            顯示更多歌曲（目前已顯示 {visibleLimit} / {tracks.length} 首）
-          </button>
-        </div>
-      )}
 
       {/* 手機窄螢幕單曲大按鈕操作選單 */}
       <ModalDialog

@@ -74,6 +74,8 @@ export type RepeatMode = 'off' | 'all' | 'one';
 
 export type ThemeMode = 'daylight' | 'cream' | 'matcha' | 'sakura';
 
+export type ListDensity = 'compact' | 'standard' | 'comfortable';
+
 export type NavigationTab =
   | { kind: 'all' }
   | { kind: 'favorites' }

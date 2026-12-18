@@ -54,6 +54,7 @@ import { LocalMusicRepository } from './repositories/LocalMusicRepository';
 import { RemoteStreamRepository } from './repositories/RemoteStreamRepository';
 import {
   LANGUAGE_LABELS,
+  ListDensity,
   NavigationTab,
   Playlist,
   SongLanguage,
@@ -108,6 +109,17 @@ export const App: React.FC = () => {
   const [dynamicAccentEnabled, setDynamicAccentEnabled] = useState<boolean>(
     () => localStorage.getItem('musebox_dynamic_accent') !== 'false'
   );
+
+  const [listDensity, setListDensity] = useState<ListDensity>(() => {
+    const saved = localStorage.getItem('musebox_list_density');
+    return saved === 'compact' || saved === 'standard' || saved === 'comfortable'
+      ? saved
+      : 'compact';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('musebox_list_density', listDensity);
+  }, [listDensity]);
 
   const [tracks, setTracks] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -1580,6 +1592,26 @@ export const App: React.FC = () => {
                   <CheckSquare size={15} />
                   <span>{isSelectionMode ? '退出多選' : '多選'}</span>
                 </button>
+
+                <div className="density-segmented" role="group" aria-label="清單顯示密度">
+                  {(
+                    [
+                      { id: 'compact', label: '緊湊' },
+                      { id: 'standard', label: '標準' },
+                      { id: 'comfortable', label: '寬鬆' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`density-seg-btn ${listDensity === opt.id ? 'is-active' : ''}`}
+                      onClick={() => setListDensity(opt.id)}
+                      aria-pressed={listDensity === opt.id}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {dateSyncProgress ? (
@@ -1722,6 +1754,7 @@ export const App: React.FC = () => {
               tracks={displayedTracks}
               currentTrackId={player.currentTrackId}
               isPlaying={player.isPlaying}
+              density={listDensity}
               allowCustomReorder={canCustomReorder}
               isInsidePlaylist={activeTab.kind === 'playlist'}
               isSelectionMode={isSelectionMode}

@@ -476,14 +476,21 @@ select {
 .track-list-header,
 .track-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 112px auto;
+  grid-template-columns: 46px minmax(0, 1fr) 104px 168px;
   align-items: center;
   gap: 0.65rem;
-  padding: 0.48rem 0.65rem;
+  padding: 0 0.65rem;
   min-inline-size: 0;
+  box-sizing: border-box;
+}
+
+.track-list-container.is-reorder-mode .track-list-header,
+.track-list-container.is-reorder-mode .track-row {
+  grid-template-columns: 68px minmax(0, 1fr) 104px 228px;
 }
 
 .track-list-header {
+  padding-block: 0.48rem;
   font-size: 0.76rem;
   font-weight: 600;
   color: var(--text-muted);
@@ -491,16 +498,94 @@ select {
   margin-block-end: 0.3rem;
 }
 
+.track-list-header .track-col-leading {
+  justify-content: center;
+}
+
+.track-list-header .track-col-date,
+.track-row .track-col-date {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.track-list-header .track-col-actions {
+  justify-content: flex-end;
+  padding-inline-end: 0.35rem;
+}
+
 .track-list-body {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-inline-size: 0;
+  box-sizing: border-box;
 }
 
 .track-row {
+  height: 56px;
   border-radius: var(--radius-sm);
   transition: background-color 0.12s;
+}
+
+/* 三段清單密度固定行高（與虛擬滾動 DENSITY_ROW_STRIDE 嚴格一致） */
+.track-list-container.density-compact .track-row {
+  height: 40px;
+}
+
+.track-list-container.density-compact .track-cover--sm {
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 6px;
+}
+
+.track-list-container.density-compact .track-main-text {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.track-list-container.density-compact .track-title-wrap {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.track-list-container.density-compact .track-name {
+  font-size: 0.85rem;
+}
+
+.track-list-container.density-compact .track-sub-line {
+  margin-block-start: 0;
+  flex-shrink: 1;
+  max-inline-size: 38%;
+  font-size: 0.75rem;
+}
+
+.track-list-container.density-compact .track-album-inline,
+.track-list-container.density-compact .meta-dot {
+  display: none;
+}
+
+.track-list-container.density-standard .track-row {
+  height: 56px;
+}
+
+.track-list-container.density-comfortable .track-row {
+  height: 70px;
+}
+
+.track-list-container.density-comfortable .track-cover--sm {
+  inline-size: 46px;
+  block-size: 46px;
+  border-radius: 9px;
+}
+
+.track-list-container.density-comfortable .track-name {
+  font-size: 0.98rem;
+}
+
+.track-list-container.density-comfortable .track-sub-line {
+  font-size: 0.82rem;
+  margin-block-start: 0.22rem;
 }
 
 .track-row:hover {
@@ -681,10 +766,21 @@ select {
     display: none;
   }
 
-  .track-row {
+  .track-row,
+  .track-list-container.is-reorder-mode .track-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    padding: 0.5rem 0.25rem;
+    padding: 0 0.25rem;
     gap: 0.45rem;
+  }
+
+  .track-list-container.density-compact .track-main-text {
+    display: block;
+  }
+
+  .track-list-container.density-compact .track-sub-line {
+    max-inline-size: none;
+    margin-block-start: 0.05rem;
+    font-size: 0.71rem;
   }
 
   .track-col-date,
@@ -2233,4 +2329,38 @@ dialog::backdrop {
   font-size: 0.76rem;
   color: var(--text-secondary);
   line-height: 1.4;
+}
+
+/* ===================== v1.13 清單密度切換器（緊湊 / 標準 / 寬鬆） ===================== */
+.density-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.density-seg-btn {
+  padding: 0.22rem 0.56rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.density-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.density-seg-btn.is-active {
+  background: var(--accent);
+  color: #fff;
 }
