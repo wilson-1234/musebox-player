@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
+  BarChart3,
   ArrowDownAZ,
   ArrowLeft,
   ArrowUpAZ,
@@ -52,7 +53,16 @@ import {
   LanguageCategoryGrid,
 } from './components/SmartCategoryGrid';
 import { SortableTrackList } from './components/SortableTrackList';
-import { applySongTags, loadTagPack, TagPack } from './utils/songTags';
+import {
+  applyTagFilter,
+  BatchTagModal,
+  BatchTagPatch,
+  LibraryInsights,
+  TagFilter,
+  TagFilterBar,
+} from './components/TagTools';
+import { applySongTags, countUntaggedTracks, loadTagPack, TagPack } from './utils/songTags';
+import { loadTagModel, TagModel } from './utils/tagModel';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { IMusicRepository, ImportResult } from './repositories/IMusicRepository';
 import { LocalMusicRepository } from './repositories/LocalMusicRepository';
@@ -154,16 +164,42 @@ export const App: React.FC = () => {
   const [rawTracks, setTracks] = useState<Track[]>([]);
   // v1.23：AI 語言／風格標籤檔（public/echo-tags.json），作為顯示層套用，不覆蓋手動設定
   const [tagPack, setTagPack] = useState<TagPack | null>(null);
+  const [tagPackReady, setTagPackReady] = useState(false);
   useEffect(() => {
     let alive = true;
     loadTagPack().then((pack) => {
-      if (alive) setTagPack(pack);
+      if (alive) {
+        setTagPack(pack);
+        setTagPackReady(true);
+      }
     });
     return () => {
       alive = false;
     };
   }, []);
-  const tracks = useMemo(() => applySongTags(rawTracks, tagPack), [rawTracks, tagPack]);
+  // v1.24：有標籤檔沒收錄的新歌時，才載入「AI 標註訓練出的貝氏分類器」
+  const [tagModel, setTagModel] = useState<TagModel | null>(null);
+  const needsTagModel = useMemo(
+    () => tagPackReady && countUntaggedTracks(rawTracks, tagPack) > 0,
+    [rawTracks, tagPack, tagPackReady]
+  );
+  useEffect(() => {
+    if (!needsTagModel || tagModel) return;
+    let alive = true;
+    loadTagModel().then((m) => {
+      if (alive && m) setTagModel(m);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [needsTagModel, tagModel]);
+  const tracks = useMemo(
+    () => applySongTags(rawTracks, tagPack, tagModel),
+    [rawTracks, tagPack, tagModel]
+  );
+  // v1.24：列表快速篩選（語言＋風格）與多選批次設定標籤
+  const [tagFilter, setTagFilter] = useState<TagFilter>({});
+  const [isBatchTagOpen, setIsBatchTagOpen] = useState(false);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -576,6 +612,7 @@ export const App: React.FC = () => {
   const switchTab = useCallback(
     (nextTab: NavigationTab) => {
       setActiveTab(nextTab);
+      setTagFilter({});
       setIsSelectionMode(false);
       setSelectedTrackIds(new Set());
       if (nextTab.kind === 'playlist') {
@@ -860,6 +897,8 @@ export const App: React.FC = () => {
       case 'languages':
         if (!activeTab.selectedLanguage) return tracks;
         return tracks.filter((t) => t.language === activeTab.selectedLanguage);
+      case 'insights':
+        return tracks;
       case 'genres': {
         const g = activeTab.selectedGenre;
         if (!g) return tracks;
@@ -876,12 +915,12 @@ export const App: React.FC = () => {
   }, [activePlaylist, activeTab, tracks]);
 
   const displayedTracks = useMemo(() => {
-    const filtered = filterTracksByQuery(baseViewTracks, searchQuery);
+    const filtered = applyTagFilter(filterTracksByQuery(baseViewTracks, searchQuery), tagFilter);
     if (activeTab.kind === 'recent') {
       return filtered;
     }
     return sortTracks(filtered, sortField, sortOrder);
-  }, [activeTab.kind, baseViewTracks, searchQuery, sortField, sortOrder]);
+  }, [activeTab.kind, baseViewTracks, searchQuery, sortField, sortOrder, tagFilter]);
 
   const canCustomReorder =
     activeTab.kind === 'playlist' &&
@@ -1117,6 +1156,34 @@ export const App: React.FC = () => {
     showToast(`已將 ${ids.length} 首歌曲批次加入「我的最愛」`);
   }, [repository, selectedTrackIds, showToast]);
 
+  const handleBulkTagSelected = useCallback(
+    async (patch: BatchTagPatch) => {
+      const ids = Array.from(selectedTrackIds);
+      if (ids.length === 0) return;
+      const shownById = new Map(tracks.map((t) => [t.id, t]));
+      const updates = await Promise.all(
+        ids.map((id) => {
+          const shown = shownById.get(id);
+          const nextGenres = patch.genres
+            ? patch.mode === 'replace'
+              ? patch.genres
+              : Array.from(new Set([...(shown?.genres || []), ...patch.genres]))
+            : undefined;
+          return repository.updateTrackMetadata(id, {
+            ...(patch.language ? { language: patch.language, isLanguageManual: true } : {}),
+            ...(nextGenres ? { genres: nextGenres, isGenreManual: true } : {}),
+          });
+        })
+      );
+      const byId = new Map(updates.filter((t): t is Track => Boolean(t)).map((t) => [t.id, t]));
+      setTracks((prev) => prev.map((t) => byId.get(t.id) ?? t));
+      setIsSelectionMode(false);
+      setSelectedTrackIds(new Set());
+      showToast(`已更新 ${byId.size} 首歌曲的語言／風格`);
+    },
+    [repository, selectedTrackIds, showToast, tracks]
+  );
+
   const handleRemoveOrDeleteTrack = useCallback(
     async (track: Track) => {
       if (activeTab.kind === 'playlist' && activePlaylist) {
@@ -1230,6 +1297,11 @@ export const App: React.FC = () => {
           subtitle: 'AI 逐首閱讀歌名、歌手與歌詞標註：流行、古風、DJ、純音樂、遊戲配樂…',
         };
       }
+      case 'insights':
+        return {
+          title: '曲庫分析',
+          subtitle: `語言、風格、歌詞與 AI 標註統計 · ${tracks.length} 首歌曲`,
+        };
       case 'playlist':
         return {
           title: activePlaylist?.name ?? '自訂歌單',
@@ -1244,6 +1316,7 @@ export const App: React.FC = () => {
     (activeTab.kind === 'artists' && !activeTab.selectedArtist) ||
     (activeTab.kind === 'languages' && !activeTab.selectedLanguage) ||
     (activeTab.kind === 'genres' && !activeTab.selectedGenre) ||
+    activeTab.kind === 'insights' ||
     (activeTab.kind === 'folders' && !activeTab.selectedFolder);
 
   const unsyncedDateCount = useMemo(
@@ -1425,6 +1498,15 @@ export const App: React.FC = () => {
           >
             <Tags size={18} />
             <span>依風格分類</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeTab.kind === 'insights' ? 'is-active' : ''}`}
+            onClick={() => switchTab({ kind: 'insights' })}
+          >
+            <BarChart3 size={18} />
+            <span>曲庫分析</span>
           </button>
 
           <button
@@ -1785,6 +1867,16 @@ export const App: React.FC = () => {
                   type="button"
                   className="btn btn-secondary btn-sm"
                   disabled={selectedTrackIds.size === 0}
+                  onClick={() => setIsBatchTagOpen(true)}
+                >
+                  <Tags size={14} />
+                  設定風格
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={selectedTrackIds.size === 0}
                   onClick={() => {
                     const ids = Array.from(selectedTrackIds);
                     player.enqueueTracks(ids);
@@ -1811,6 +1903,17 @@ export const App: React.FC = () => {
               </div>
             </div>
           )}
+
+          {!isShowingCategoryCards &&
+            baseViewTracks.length > 0 &&
+            activeTab.kind !== 'genres' &&
+            activeTab.kind !== 'languages' && (
+              <TagFilterBar
+                tracks={filterTracksByQuery(baseViewTracks, searchQuery)}
+                filter={tagFilter}
+                onChange={setTagFilter}
+              />
+            )}
 
           {!isShowingCategoryCards && baseViewTracks.length > 0 && (
             <div className={`sort-toolbar ${isSortToolbarOpen ? 'is-open' : 'is-collapsed'}`}>
@@ -2024,6 +2127,15 @@ export const App: React.FC = () => {
                   }
                 }}
               />
+            ) : activeTab.kind === 'insights' ? (
+              <>
+                <CategoryKindSwitch value="insights" onChange={(kind) => switchTab({ kind })} />
+                <LibraryInsights
+                  tracks={tracks}
+                  onOpenGenre={(genre) => setActiveTab({ kind: 'genres', selectedGenre: genre })}
+                  onOpenLanguage={(lang) => setActiveTab({ kind: 'languages', selectedLanguage: lang })}
+                />
+              </>
             ) : activeTab.kind === 'genres' ? (
               <>
                 <CategoryKindSwitch
@@ -2166,7 +2278,11 @@ export const App: React.FC = () => {
         <button
           type="button"
           className={`mobile-nav-btn ${
-            activeTab.kind === 'languages' || activeTab.kind === 'genres' ? 'is-active' : ''
+            activeTab.kind === 'languages' ||
+            activeTab.kind === 'genres' ||
+            activeTab.kind === 'insights'
+              ? 'is-active'
+              : ''
           }`}
           onClick={() => switchTab({ kind: 'languages' })}
         >
@@ -2259,6 +2375,13 @@ export const App: React.FC = () => {
         onSave={handleSaveTrackEdit}
       />
 
+      <BatchTagModal
+        isOpen={isBatchTagOpen}
+        trackCount={selectedTrackIds.size}
+        onClose={() => setIsBatchTagOpen(false)}
+        onApply={handleBulkTagSelected}
+      />
+
       <PlaylistFormModal
         isOpen={playlistModalOpen}
         editingPlaylist={renamingPlaylist}
@@ -2311,8 +2434,8 @@ export const App: React.FC = () => {
 
 /** 「語言／風格」分類切換（手機底部只有一個入口，進來後可切換） */
 const CategoryKindSwitch: React.FC<{
-  value: 'languages' | 'genres';
-  onChange: (kind: 'languages' | 'genres') => void;
+  value: 'languages' | 'genres' | 'insights';
+  onChange: (kind: 'languages' | 'genres' | 'insights') => void;
 }> = ({ value, onChange }) => (
   <div className="category-kind-switch" role="tablist" aria-label="分類方式">
     <button
@@ -2332,6 +2455,15 @@ const CategoryKindSwitch: React.FC<{
       onClick={() => onChange('genres')}
     >
       <Tags size={15} /> 依風格
+    </button>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={value === 'insights'}
+      className={value === 'insights' ? 'is-active' : ''}
+      onClick={() => onChange('insights')}
+    >
+      <BarChart3 size={15} /> 分析
     </button>
   </div>
 );

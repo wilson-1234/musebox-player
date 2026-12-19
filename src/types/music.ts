@@ -190,4 +190,5 @@ export type NavigationTab =
   | { kind: 'artists'; selectedArtist?: string }
   | { kind: 'languages'; selectedLanguage?: SongLanguage }
   | { kind: 'genres'; selectedGenre?: SongGenre | 'uncertain' }
+  | { kind: 'insights' }
   | { kind: 'playlist'; playlistId: string };

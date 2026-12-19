@@ -1,4 +1,5 @@
 import { GENRE_ORDER, SongGenre, SongLanguage, Track } from '../types/music';
+import { extractTagFeatures, lyricSnippetForModel, predictWithModel, TagModel } from './tagModel';
 
 /**
  * 歌曲語言／風格標籤
@@ -157,11 +158,27 @@ export function refineChineseDialect(lyrics: string | undefined, text: string): 
  * 將 AI 標籤檔／規則推測套用到歌曲清單（不寫入資料庫，作為顯示層）。
  * 手動設定的語言與風格不會被覆蓋。
  */
-export function applySongTags(tracks: Track[], pack: TagPack | null): Track[] {
-  return tracks.map((track) => applySongTag(track, pack));
+export function applySongTags(
+  tracks: Track[],
+  pack: TagPack | null,
+  model: TagModel | null = null
+): Track[] {
+  return tracks.map((track) => applySongTag(track, pack, model));
 }
 
-export function applySongTag(track: Track, pack: TagPack | null): Track {
+/** 標籤檔裡沒有的歌曲數（決定要不要載入貝氏分類器） */
+export function countUntaggedTracks(tracks: Track[], pack: TagPack | null): number {
+  if (!pack) return tracks.length;
+  let n = 0;
+  for (const t of tracks) if (!pack.tracks[tagKeyFromFileName(t.fileName)]) n++;
+  return n;
+}
+
+export function applySongTag(
+  track: Track,
+  pack: TagPack | null,
+  model: TagModel | null = null
+): Track {
   const entry = pack?.tracks[tagKeyFromFileName(track.fileName)];
   let language = track.language;
   let genres = track.genres;
@@ -178,6 +195,27 @@ export function applySongTag(track: Track, pack: TagPack | null): Track {
       tagUncertain = entry.u === 1 ? true : undefined;
     }
     tagSource = track.isGenreManual ? 'manual' : 'ai';
+  } else if (model) {
+    // v1.24：新歌的「語言」交給用 AI 標註訓練出的貝氏分類器（交叉驗證 77%，舊規則 62%）；
+    // 「風格」實測仍以關鍵字規則較準，所以維持規則推測。
+    const features = extractTagFeatures(
+      tagKeyFromFileName(track.fileName),
+      lyricSnippetForModel(track.lyrics)
+    );
+    if (!track.isLanguageManual) language = predictWithModel(model, features).language;
+    if (!track.isGenreManual || !genres || genres.length === 0) {
+      genres = detectSmartGenres({
+        fileName: track.fileName,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        lyrics: track.lyrics,
+        language,
+      });
+      tagSource = 'rule';
+    } else {
+      tagSource = 'manual';
+    }
   } else {
     if (!track.isLanguageManual && language === 'zh') {
       language = refineChineseDialect(track.lyrics, `${track.title} ${track.artist}`) || language;
@@ -194,6 +232,16 @@ export function applySongTag(track: Track, pack: TagPack | null): Track {
       tagSource = 'rule';
     } else {
       tagSource = 'manual';
+    }
+    // 個人錄音沒有「歌曲語言」；遊戲配樂／純音樂且沒有歌詞時視為無人聲
+    if (!track.isLanguageManual && genres) {
+      if (genres[0] === 'rec') language = 'unknown';
+      else if (
+        !track.lyrics?.trim() &&
+        genres.every((g) => g === 'pure' || g === 'game' || g === 'classical')
+      ) {
+        language = 'instrumental';
+      }
     }
   }
 

@@ -127,7 +127,10 @@ export function detectSmartLanguage(params: {
   if (/^(?:ko|kor|korean)/.test(normLang)) return 'ko';
   if (/^(?:en|eng|english)/.test(normLang)) return 'en';
 
-  const combinedText = `${title} ${artist} ${album} ${lyrics.slice(0, 300)}`;
+  // v1.24：「未知創作者」等預設文字是中文，不能拿來判斷語言（以前會讓英文歌被誤判為華語）
+  const cleanArtist = /^(?:未知創作者|未知歌手|未知演出者)$/.test(artist.trim()) ? '' : artist;
+  const cleanAlbum = /^(?:單曲 \/ 未分類專輯|單曲 \/ 本機資料夾|本機資料夾)$/.test(album.trim()) ? '' : album;
+  const combinedText = `${title} ${cleanArtist} ${cleanAlbum} ${lyrics.slice(0, 300)}`;
 
   // 韓文諺文檢測
   if (/[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/.test(combinedText)) {
@@ -137,7 +140,7 @@ export function detectSmartLanguage(params: {
   // 日文平假名 / 片假名 / 日式漢字迭代符檢測，或知名日語創作者
   if (
     /[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF\uFF66-\uFF9F々ヶ]/.test(combinedText) ||
-    KNOWN_JP_ARTISTS.has(artist.trim().toLowerCase())
+    KNOWN_JP_ARTISTS.has(cleanArtist.trim().toLowerCase())
   ) {
     return 'ja';
   }
