@@ -115,3 +115,67 @@ export function findActiveLyricIndex(lines: LyricLine[], currentTime: number): n
   }
   return result;
 }
+
+/** v1.22：顯示用項目——歌詞句（可含同時間戳的翻譯／副行）或前奏／間奏 */
+export type LyricDisplayItem =
+  | { kind: 'line'; time: number; text: string; sub: string[] }
+  | { kind: 'gap'; time: number; end: number; prelude: boolean };
+
+/** 前奏至少多久才顯示三點動畫 */
+const PRELUDE_MIN_SEC = 3;
+/** 空白歌詞列（間奏標記）至少多長才顯示三點動畫 */
+const EMPTY_GAP_MIN_SEC = 3;
+/** 兩句之間超過這個秒數，視為中間有間奏 */
+const LONG_GAP_SEC = 12;
+/** 推定的「上一句唱完」時間（句子開始後幾秒） */
+const ASSUMED_LINE_SEC = 6;
+
+/**
+ * v1.22：把排序好的時間軸歌詞轉成顯示項目：
+ * - 同一時間戳的多行（常見的「原文＋翻譯」）合併成一句，第一行為主、其餘為副行
+ * - 空白歌詞列（[mm:ss] 後面沒字）變成間奏；太短的直接略過
+ * - 第一句之前 ≥ 3 秒顯示前奏倒數；兩句相隔 > 12 秒時在中間插入間奏
+ */
+export function buildLyricDisplayItems(lines: LyricLine[]): LyricDisplayItem[] {
+  type Group = { time: number; texts: string[] };
+  const groups: Group[] = [];
+  for (const line of lines) {
+    const last = groups[groups.length - 1];
+    if (last && Math.abs(line.time - last.time) < 0.05) last.texts.push(line.text);
+    else groups.push({ time: line.time, texts: [line.text] });
+  }
+
+  const items: LyricDisplayItem[] = [];
+  const firstSung = groups.find((g) => g.texts.some((t) => t !== '♪'));
+  if (firstSung && firstSung.time >= PRELUDE_MIN_SEC) {
+    items.push({ kind: 'gap', time: 0, end: firstSung.time, prelude: true });
+  }
+
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i];
+    const next = groups[i + 1];
+    const sung = g.texts.filter((t) => t !== '♪');
+    if (sung.length === 0) {
+      // 空白列＝間奏標記；第一句之前的已由前奏處理
+      if (!firstSung || g.time < firstSung.time) continue;
+      if (next && next.time - g.time >= EMPTY_GAP_MIN_SEC) {
+        items.push({ kind: 'gap', time: g.time, end: next.time, prelude: false });
+      }
+      continue;
+    }
+    const main = sung[0];
+    const sub = sung.slice(1).filter((t, idx, arr) => t !== main && arr.indexOf(t) === idx);
+    items.push({ kind: 'line', time: g.time, text: main, sub });
+
+    const nextSung = next && next.texts.some((t) => t !== '♪') ? next : null;
+    if (nextSung && nextSung.time - g.time > LONG_GAP_SEC) {
+      items.push({ kind: 'gap', time: g.time + ASSUMED_LINE_SEC, end: nextSung.time, prelude: false });
+    }
+  }
+  return items;
+}
+
+/** v1.22：二分搜尋顯示項目中目前的位置；第一項之前回傳 -1 */
+export function findActiveItemIndex(items: { time: number }[], currentTime: number): number {
+  return findActiveLyricIndex(items as LyricLine[], currentTime);
+}

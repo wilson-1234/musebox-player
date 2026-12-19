@@ -1,7 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clock3, RotateCcw } from 'lucide-react';
+import { Clock3, Crosshair, RotateCcw } from 'lucide-react';
 import { Track } from '../types/music';
-import { findActiveLyricIndex, parseLrcLyrics, setLrcOffsetMs } from '../utils/lrcParser';
+import {
+  LyricDisplayItem,
+  buildLyricDisplayItems,
+  findActiveItemIndex,
+  parseLrcLyrics,
+  setLrcOffsetMs,
+} from '../utils/lrcParser';
 
 export interface SyncedLyricsViewProps {
   track: Track;
@@ -19,9 +25,17 @@ export interface SyncedLyricsViewProps {
 /** 手動捲動後暫停自動捲動的時間 */
 const MANUAL_SCROLL_PAUSE_MS = 3000;
 const OFFSET_SAVE_DELAY_MS = 700;
+/** 目前句捲到距離頂端約 38% 的位置（參考 Apple Music：視線略高於中央） */
+const ACTIVE_ANCHOR_RATIO = 0.38;
+/** 長按一句歌詞多久視為「對齊這一句」 */
+const LONG_PRESS_MS = 550;
+/** 點擊對齊時扣掉的人類反應時間 */
+const TAP_REACTION_SEC = 0.2;
+/** 捲動彈簧的收斂速度（越大越快） */
+const SCROLL_SPRING_RATE = 9;
 
 /**
- * v1.21：直接讀取播放器的 <audio> 元素取得即時秒數（每一畫格更新），
+ * 直接讀取播放器的 <audio> 元素取得即時秒數（媒體時間，與倍速無關），
  * 不必等 timeupdate（約每 250ms，Android 上更久）才換句；找不到時退回父層傳入的秒數。
  */
 function readLiveAudio(): { time: number; duration: number } | null {
@@ -43,17 +57,22 @@ function formatOffset(ms: number): string {
   return ms > 0 ? `歌詞提早 ${sec} 秒` : `歌詞延後 ${sec} 秒`;
 }
 
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
 /** 曲目是否有可顯示的歌詞 */
 export function hasDisplayableLyrics(track: Track | null | undefined): boolean {
   return parseLrcLyrics(track?.lyrics).lines.length > 0;
 }
 
+type PlainItem = { kind: 'plain'; text: string };
+
 /**
- * v1.21 共用歌詞捲動檢視：歌詞視窗與放大播放器都使用。
- * - 每一畫格讀取播放秒數，換句即時、目前句由左至右填色
- * - 目前句自動捲到正中央；使用者手動捲動後暫停 3 秒
- * - 時間校正（LRC [offset:]），停手 0.7 秒後永久保存
- * - 純文字歌詞依播放進度等比例捲動
+ * 共用歌詞捲動檢視（歌詞視窗與放大播放器都使用）。
+ * v1.21：每畫格讀取播放秒數、目前句填色、手動捲動暫停 3 秒、時間校正、純文字依進度捲動
+ * v1.22：點歌詞一鍵對齊、彈簧式平滑捲動到 38% 處、依距離淡出／模糊、前奏與間奏三點動畫、
+ *        同時間戳翻譯行合併、鍵盤 [ ] 微調
  */
 export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
   track,
@@ -66,16 +85,26 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
 }) => {
   const [activeIndex, setActiveIndex] = useState(-1);
   const [offsetBarOpen, setOffsetBarOpen] = useState(variant === 'modal');
+  const [alignMode, setAlignMode] = useState(false);
+  const [alignNotice, setAlignNotice] = useState<string | null>(null);
   const scrollBoxRef = useRef<HTMLDivElement | null>(null);
-  const lineRefs = useRef<Array<HTMLElement | null>>([]);
+  const itemRefs = useRef<Array<HTMLElement | null>>([]);
   const userScrollUntilRef = useRef(0);
-  const lastScrollTargetRef = useRef<number | null>(null);
+  const resyncScrollRef = useRef(true);
+  const longPressRef = useRef<{ timer: number; fired: boolean } | null>(null);
   const currentTimePropRef = useRef(currentTime);
   currentTimePropRef.current = currentTime;
 
   const trackId = track.id;
   const lyricsText = track.lyrics;
   const parsed = useMemo(() => parseLrcLyrics(lyricsText), [lyricsText]);
+  const items: Array<LyricDisplayItem | PlainItem> = useMemo(
+    () =>
+      parsed.isSynced
+        ? buildLyricDisplayItems(parsed.lines)
+        : parsed.lines.map((l) => ({ kind: 'plain' as const, text: l.text })),
+    [parsed]
+  );
 
   // ── 時間校正：先即時套用，停止點擊 0.7 秒後才寫入曲庫 ──
   const [pendingOffsetMs, setPendingOffsetMs] = useState(parsed.offsetMs);
@@ -94,93 +123,147 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
   /** 已解析時間只含「已保存」的 offset，尚未保存的差值在查詢時補上 */
   const offsetDeltaSec = (pendingOffsetMs - parsed.offsetMs) / 1000;
 
-  const adjustOffset = (deltaMs: number) => {
-    setPendingOffsetMs((prev) => Math.max(-600000, Math.min(600000, prev + deltaMs)));
-  };
+  const clampOffset = (ms: number) => Math.max(-600000, Math.min(600000, Math.round(ms)));
+  const adjustOffset = useCallback((deltaMs: number) => {
+    setPendingOffsetMs((prev) => clampOffset(prev + deltaMs));
+    resyncScrollRef.current = true;
+  }, []);
+
+  /**
+   * 一鍵對齊：把這一句設定為「現在正在唱」。
+   * 句子原始時間 raw ＝ 已解析時間 ＋ 已保存 offset；要讓它在 (現在 − 反應時間) 亮起，
+   * 新 offset ＝ raw − (現在 − 反應時間)。
+   */
+  const alignItemToNow = useCallback(
+    (item: LyricDisplayItem) => {
+      const live = readLiveAudio();
+      const now = live ? live.time : currentTimePropRef.current;
+      const rawSec = item.time + parsed.offsetMs / 1000;
+      // 取到 50ms，之後用 ±0.5s 微調也能剛好回到 0
+      const next = clampOffset(Math.round(((rawSec - (now - TAP_REACTION_SEC)) * 1000) / 50) * 50);
+      setPendingOffsetMs(next);
+      setAlignMode(false);
+      setAlignNotice(`已對齊這一句：${formatOffset(next)}`);
+      userScrollUntilRef.current = 0;
+      resyncScrollRef.current = true;
+      navigator.vibrate?.(15);
+    },
+    [parsed.offsetMs]
+  );
+
+  useEffect(() => {
+    if (!alignNotice) return;
+    const t = window.setTimeout(() => setAlignNotice(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [alignNotice]);
 
   // 切換歌曲或歌詞、重新顯示時重置捲動狀態
   useEffect(() => {
     setActiveIndex(-1);
-    lastScrollTargetRef.current = null;
+    setAlignMode(false);
+    resyncScrollRef.current = true;
     userScrollUntilRef.current = 0;
-    lineRefs.current = [];
+    itemRefs.current = [];
   }, [trackId, lyricsText, active]);
 
   const markManualScroll = useCallback(() => {
     userScrollUntilRef.current = performance.now() + MANUAL_SCROLL_PAUSE_MS;
   }, []);
 
-  // ── 每一畫格：計算目前句、逐字進度、自動置中捲動 ──
-  const visible = active && parsed.lines.length > 0;
+  // 讓上下留白跟著歌詞框高度走，第一句與最後一句也能捲到定位
+  useEffect(() => {
+    const box = scrollBoxRef.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      box.style.setProperty('--lyrics-box-h', `${box.clientHeight}px`);
+      resyncScrollRef.current = true;
+    });
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [items.length, active]);
+
+  // 鍵盤 [ ] 微調 0.5 秒（只在有時間軸、且這個檢視在最上層時）
+  useEffect(() => {
+    if (!active || !parsed.isSynced) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '[' && e.key !== ']') return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (variant === 'player' && document.querySelector('dialog[open] .synced-lyrics--modal')) return;
+      e.preventDefault();
+      adjustOffset(e.key === ']' ? 500 : -500);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, adjustOffset, parsed.isSynced, variant]);
+
+  // ── 每一畫格：目前項目、句內進度、彈簧式捲動 ──
+  const visible = active && items.length > 0;
   useEffect(() => {
     if (!visible) return;
     let raf = 0;
     let lastActive = -2;
-    let firstFrame = true;
-    let lastPlainScrollAt = 0;
-
-    const scrollBoxTo = (box: HTMLDivElement, target: number, smooth: boolean) => {
-      const max = Math.max(0, box.scrollHeight - box.clientHeight);
-      const top = Math.max(0, Math.min(max, Math.round(target)));
-      if (lastScrollTargetRef.current === top) return;
-      lastScrollTargetRef.current = top;
-      // 動畫畫格停擺時（省電／背景 WebView）平滑捲動也會卡住，直接跳到定位
-      const framesAlive = performance.now() - lastFrameAt < 300;
-      if (smooth && framesAlive && typeof box.scrollTo === 'function') {
-        box.scrollTo({ top, behavior: 'smooth' });
-      } else {
-        box.scrollTop = top;
-      }
-    };
-
     let lastTickAt = 0;
     let lastFrameAt = 0;
+    let scrollPos: number | null = null;
+    const reduced = prefersReducedMotion();
+
     const tick = () => {
-      lastTickAt = performance.now();
+      const tickNow = performance.now();
+      const dt = lastTickAt ? Math.min(0.1, (tickNow - lastTickAt) / 1000) : 0.016;
+      lastTickAt = tickNow;
       const box = scrollBoxRef.current;
-      // 容器尚未排版（例如視窗仍在開啟動畫中）就先跳過
       if (!box || box.clientHeight === 0) return;
       const live = readLiveAudio();
       const t = live ? live.time : currentTimePropRef.current;
-      const now = performance.now();
-      const paused = now < userScrollUntilRef.current;
-      if (paused) lastScrollTargetRef.current = null; // 恢復後重新置中
+      const paused = tickNow < userScrollUntilRef.current;
+      const lookup = t + offsetDeltaSec;
 
+      // 1) 計算捲動目標
+      let target: number | null = null;
       if (parsed.isSynced) {
-        const lookup = t + offsetDeltaSec;
-        const idx = findActiveLyricIndex(parsed.lines, lookup);
+        const idx = findActiveItemIndex(items as LyricDisplayItem[], lookup);
         if (idx !== lastActive) {
           lastActive = idx;
           setActiveIndex(idx);
         }
-
-        // 目前句的演唱進度（0~1），以 CSS 變數畫出由左至右的填色
-        const el = idx >= 0 ? lineRefs.current[idx] : null;
-        if (el) {
-          const start = parsed.lines[idx].time;
-          const next = parsed.lines[idx + 1]?.time;
-          const end = next !== undefined && next > start ? next : start + 4;
-          const p = Math.max(0, Math.min(1, (lookup - start) / Math.max(0.3, end - start)));
+        const el = idx >= 0 ? itemRefs.current[idx] : null;
+        const item = idx >= 0 ? (items[idx] as LyricDisplayItem) : null;
+        if (el && item) {
+          // 句內進度：歌詞句由左至右填色、間奏三點依序亮起
+          const nextTime = (items[idx + 1] as LyricDisplayItem | undefined)?.time;
+          const end = item.kind === 'gap' ? item.end : nextTime !== undefined && nextTime > item.time ? nextTime : item.time + 4;
+          const p = Math.max(0, Math.min(1, (lookup - item.time) / Math.max(0.3, end - item.time)));
           el.style.setProperty('--lyric-progress', `${(p * 100).toFixed(1)}%`);
+          if (item.kind === 'gap') el.dataset.lit = String(Math.min(3, Math.floor(p * 3) + 1));
+          target = el.offsetTop + el.offsetHeight / 2 - box.clientHeight * ACTIVE_ANCHOR_RATIO;
+        } else if (idx < 0) {
+          target = 0;
         }
-
-        if (!paused) {
-          if (idx < 0) {
-            scrollBoxTo(box, 0, !firstFrame);
-          } else if (el) {
-            scrollBoxTo(box, el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2, !firstFrame);
-          }
-          firstFrame = false;
-        }
-      } else if (!paused && live && live.duration > 0) {
+      } else if (live && live.duration > 0) {
         // 純文字歌詞沒有時間軸：依播放進度等比例緩慢捲動
-        if (firstFrame || now - lastPlainScrollAt > 800) {
-          lastPlainScrollAt = now;
-          const ratio = Math.max(0, Math.min(1, t / live.duration));
-          scrollBoxTo(box, ratio * (box.scrollHeight - box.clientHeight), !firstFrame);
-          firstFrame = false;
-        }
+        target = Math.max(0, Math.min(1, t / live.duration)) * (box.scrollHeight - box.clientHeight);
       }
+
+      // 2) 彈簧式捲動（手動捲動時暫停；畫格停擺或減少動態時直接跳到定位）
+      if (paused) {
+        scrollPos = null;
+        return;
+      }
+      if (target === null) return;
+      const max = Math.max(0, box.scrollHeight - box.clientHeight);
+      target = Math.max(0, Math.min(max, target));
+      const framesAlive = tickNow - lastFrameAt < 300;
+      if (scrollPos === null) scrollPos = box.scrollTop;
+      if (resyncScrollRef.current || reduced || !framesAlive) {
+        resyncScrollRef.current = false;
+        scrollPos = target;
+      } else {
+        const diff = target - scrollPos;
+        if (Math.abs(diff) < 0.5) scrollPos = target;
+        else scrollPos += diff * (1 - Math.exp(-dt * SCROLL_SPRING_RATE));
+      }
+      if (Math.abs(box.scrollTop - scrollPos) >= 0.5) box.scrollTop = scrollPos;
     };
 
     const frame = () => {
@@ -197,19 +280,32 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
       window.cancelAnimationFrame(raf);
       window.clearInterval(fallback);
     };
-  }, [offsetDeltaSec, parsed, visible]);
+  }, [items, offsetDeltaSec, parsed.isSynced, visible]);
 
-  if (parsed.lines.length === 0) return null;
+  if (items.length === 0) return null;
+
+  const startLongPress = (item: LyricDisplayItem) => {
+    cancelLongPress();
+    const state = { timer: 0, fired: false };
+    state.timer = window.setTimeout(() => {
+      state.fired = true;
+      alignItemToNow(item);
+    }, LONG_PRESS_MS);
+    longPressRef.current = state;
+  };
+  const cancelLongPress = () => {
+    if (longPressRef.current) window.clearTimeout(longPressRef.current.timer);
+  };
 
   const offsetButtons = (
     <div className="lyrics-offset-btns">
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => adjustOffset(-5000)} title="歌詞出現太早：延後 5 秒">
         延後 5s
       </button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => adjustOffset(-500)} title="歌詞出現太早：延後 0.5 秒">
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => adjustOffset(-500)} title="歌詞出現太早：延後 0.5 秒（鍵盤 [）">
         延後 0.5s
       </button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => adjustOffset(500)} title="歌詞出現太晚：提早 0.5 秒">
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => adjustOffset(500)} title="歌詞出現太晚：提早 0.5 秒（鍵盤 ]）">
         提早 0.5s
       </button>
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => adjustOffset(5000)} title="歌詞出現太晚：提早 5 秒">
@@ -218,7 +314,10 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
       <button
         type="button"
         className="btn btn-ghost btn-sm"
-        onClick={() => setPendingOffsetMs(0)}
+        onClick={() => {
+          setPendingOffsetMs(0);
+          resyncScrollRef.current = true;
+        }}
         disabled={pendingOffsetMs === 0}
         title="時間校正歸零"
         aria-label="時間校正歸零"
@@ -228,21 +327,102 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
     </div>
   );
 
+  const renderSynced = (item: LyricDisplayItem, idx: number) => {
+    // 以「原始時間」當 key：儲存時間校正後各句不必重新掛載，避免閃爍
+    const rawKey = (item.time + parsed.offsetMs / 1000).toFixed(2);
+    const dist = activeIndex < 0 ? idx + 1 : Math.abs(idx - activeIndex);
+    const style = { '--dist': Math.min(dist, 6) } as React.CSSProperties;
+    const isActive = idx === activeIndex;
+    if (item.kind === 'gap') {
+      return (
+        <div
+          key={`gap-${rawKey}-${item.prelude ? 'p' : 'i'}`}
+          ref={(el) => {
+            itemRefs.current[idx] = el;
+          }}
+          className={`lyric-gap ${isActive ? 'is-active' : ''} ${item.prelude ? 'is-prelude' : ''}`}
+          style={style}
+          aria-hidden="true"
+        >
+          <span className="lyric-gap-dot" />
+          <span className="lyric-gap-dot" />
+          <span className="lyric-gap-dot" />
+        </div>
+      );
+    }
+    return (
+      <button
+        key={`line-${rawKey}-${item.text}`}
+        ref={(el) => {
+          itemRefs.current[idx] = el;
+        }}
+        type="button"
+        className={`lyric-line lyric-line--synced ${isActive ? 'is-active' : ''} ${idx < activeIndex ? 'is-past' : ''}`}
+        style={style}
+        aria-current={isActive ? 'true' : undefined}
+        onPointerDown={(e) => {
+          if (e.button === 0) startLongPress(item);
+        }}
+        onPointerUp={cancelLongPress}
+        onPointerLeave={cancelLongPress}
+        onPointerCancel={cancelLongPress}
+        onContextMenu={(e) => e.preventDefault()}
+        onClick={() => {
+          if (longPressRef.current?.fired) {
+            longPressRef.current = null;
+            return;
+          }
+          if (alignMode) {
+            alignItemToNow(item);
+            return;
+          }
+          userScrollUntilRef.current = 0;
+          resyncScrollRef.current = true;
+          onSeekTo(Math.max(0, item.time - offsetDeltaSec));
+        }}
+      >
+        <span className="lyric-line-text">{item.text}</span>
+        {item.sub.map((s, i) => (
+          <span key={i} className="lyric-line-sub">
+            {s}
+          </span>
+        ))}
+      </button>
+    );
+  };
+
   return (
-    <div className={`synced-lyrics synced-lyrics--${variant} ${className}`}>
+    <div className={`synced-lyrics synced-lyrics--${variant} ${alignMode ? 'is-align-mode' : ''} ${className}`}>
       {parsed.isSynced && (
         <div className="lyrics-offset-bar" role="group" aria-label="歌詞時間校正">
-          <button
-            type="button"
-            className="lyrics-offset-label"
-            onClick={() => setOffsetBarOpen((v) => !v)}
-            aria-expanded={offsetBarOpen}
-            title="歌詞時間對不上時點這裡校正"
-          >
-            <Clock3 size={13} aria-hidden="true" />
-            時間校正：<strong>{formatOffset(pendingOffsetMs)}</strong>
-          </button>
+          <div className="lyrics-offset-row">
+            <button
+              type="button"
+              className="lyrics-offset-label"
+              onClick={() => setOffsetBarOpen((v) => !v)}
+              aria-expanded={offsetBarOpen}
+              title="歌詞時間對不上時點這裡微調"
+            >
+              <Clock3 size={13} aria-hidden="true" />
+              時間校正：<strong>{formatOffset(pendingOffsetMs)}</strong>
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm lyrics-align-btn ${alignMode ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAlignMode((v) => !v)}
+              aria-pressed={alignMode}
+              title="點這裡後，再點「現在正在唱」的那一句，自動算出時間差（也可以直接長按那一句）"
+            >
+              <Crosshair size={13} aria-hidden="true" />
+              {alignMode ? '取消對齊' : '對齊'}
+            </button>
+          </div>
           {offsetBarOpen && offsetButtons}
+          {(alignMode || alignNotice) && (
+            <p className="lyrics-align-hint" aria-live="polite">
+              {alignMode ? '👆 現在唱到哪一句？點那一句就會自動對齊時間' : alignNotice}
+            </p>
+          )}
         </div>
       )}
       <div
@@ -259,37 +439,18 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
       >
         <p className="lyrics-tip">
           {parsed.isSynced
-            ? '點擊任一句歌詞可直接跳轉；時間對不上時用「時間校正」調整'
+            ? '點一句跳轉；時間不準時「長按」正在唱的那一句即可自動對齊'
             : '這份歌詞沒有時間軸，會依播放進度自動捲動'}
         </p>
-        {parsed.lines.map((line, idx) => {
-          if (!parsed.isSynced) {
-            return (
-              <p key={idx} className="lyric-line">
-                {line.text}
-              </p>
-            );
-          }
-          const state = idx === activeIndex ? 'is-active' : idx < activeIndex ? 'is-past' : '';
-          return (
-            <button
-              key={`${line.time}-${idx}`}
-              ref={(el) => {
-                lineRefs.current[idx] = el;
-              }}
-              type="button"
-              className={`lyric-line lyric-line--synced ${state}`}
-              aria-current={idx === activeIndex ? 'true' : undefined}
-              onClick={() => {
-                userScrollUntilRef.current = 0;
-                lastScrollTargetRef.current = null;
-                onSeekTo(Math.max(0, line.time - offsetDeltaSec));
-              }}
-            >
-              <span className="lyric-line-text">{line.text}</span>
-            </button>
-          );
-        })}
+        {items.map((item, idx) =>
+          item.kind === 'plain' ? (
+            <p key={idx} className="lyric-line">
+              {item.text}
+            </p>
+          ) : (
+            renderSynced(item, idx)
+          )
+        )}
         <div className="lyrics-scroll-spacer" aria-hidden="true" />
       </div>
     </div>
