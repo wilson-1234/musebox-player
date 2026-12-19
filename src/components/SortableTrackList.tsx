@@ -103,7 +103,6 @@ const SortableTrackRow: React.FC<RowProps> = ({
   onEditTrack,
   onRemoveTrack,
   onOpenMobileMenu,
-  onSelectArtist,
 }) => {
   const {
     attributes,
@@ -189,17 +188,10 @@ const SortableTrackRow: React.FC<RowProps> = ({
             </span>
           </div>
           <div className="track-sub-line">
-            <button
-              type="button"
-              className="artist-inline-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectArtist?.(track.artist);
-              }}
-              title={`篩選創作者：${track.artist}`}
-            >
+            {/* v1.17：點創作者文字也直接播放（不再跳至創作者頁面） */}
+            <span className="artist-inline-btn track-artist-text" title={track.artist}>
               {track.artist}
-            </button>
+            </span>
             {track.fileDateSynced && track.fileDate > 0 && (
               <span className="mobile-date-hint">· {formatDate(track.fileDate)}</span>
             )}
@@ -342,7 +334,6 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
   onAddToPlaylist,
   onEditTrack,
   onRemoveTrack,
-  onSelectArtist,
 }) => {
   const [menuTrackId, setMenuTrackId] = useState<string | null>(null);
   const listBodyRef = useRef<HTMLDivElement | null>(null);
@@ -525,7 +516,6 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                   onEditTrack={() => onEditTrack(track)}
                   onRemoveTrack={() => onRemoveTrack(track)}
                   onOpenMobileMenu={() => setMenuTrackId(track.id)}
-                  onSelectArtist={onSelectArtist}
                 />
               );
             })}

@@ -2465,3 +2465,14 @@ dialog::backdrop {
   justify-content: space-between;
   gap: 0.55rem;
 }
+
+/* v1.17 清單列創作者文字：點擊與曲名相同直接播放，不再顯示連結樣式 */
+.track-artist-text {
+  display: inline-block;
+  vertical-align: bottom;
+}
+
+.track-artist-text:hover {
+  text-decoration: none;
+  color: var(--text-secondary);
+}
