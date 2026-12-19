@@ -57,6 +57,12 @@ const DB_VERSION = 3;
 const MAX_PERSIST_BLOB_COUNT = 25;
 const MAX_PERSIST_BLOB_BYTES = 180 * 1024 * 1024;
 
+/** v1.18：同名歌詞配對鍵（相對路徑去掉副檔名、不分大小寫） */
+function sidecarKeyForFile(file: File): string {
+  const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+  return rel.replace(/\.[^./]+$/, '').toLowerCase();
+}
+
 /** 讓乾淨原檔名排在 yt1s 前綴或 " (1)" 複本檔之前，優先保留乾淨主檔 */
 function compareCleanFileNamePriority(nameA: string, nameB: string): number {
   const score = (n: string) =>
@@ -68,6 +74,10 @@ export class LocalMusicRepository implements IMusicRepository {
   public readonly mode = 'local' as const;
   private dbPromise: Promise<IDBPDatabase<MuseBoxDB>> | null = null;
   private sessionBlobLoaders = new Map<string, () => Promise<Blob>>();
+  /** v1.18：本次匯入時一併選到的同名 .lrc 歌詞檔（以曲目 id 對應） */
+  private sessionLrcFiles = new Map<string, File>();
+  /** v1.18：本次執行已找過但沒有同名 .lrc 的曲目，避免重複查找 */
+  private sidecarLyricsMisses = new Set<string>();
 
   private getDb(): Promise<IDBPDatabase<MuseBoxDB>> {
     if (!this.dbPromise) {
@@ -298,6 +308,19 @@ export class LocalMusicRepository implements IMusicRepository {
     files: File[],
     onProgress?: (processed: number, total: number) => void
   ): Promise<ImportResult> {
+    // v1.18：收集同時選到的 .lrc 歌詞檔，供同名音檔自動載入歌詞
+    const lrcIndex = new Map<string, File>();
+    for (const f of files) {
+      if (/\.lrc$/i.test(f.name)) lrcIndex.set(sidecarKeyForFile(f), f);
+    }
+    const bindLrc = (audio: File, trackId: string) => {
+      const lrc = lrcIndex.get(sidecarKeyForFile(audio));
+      if (lrc) {
+        this.sessionLrcFiles.set(trackId, lrc);
+        this.sidecarLyricsMisses.delete(trackId);
+      }
+    };
+
     // 直接過濾非音檔與 < 512 bytes 的 0-byte 損毀空檔！
     const audioFiles = files
       .filter((f) => isSupportedAudioFile(f) && f.size >= 512)
@@ -335,6 +358,7 @@ export class LocalMusicRepository implements IMusicRepository {
               if (!this.sessionBlobLoaders.has(dup.id)) {
                 this.sessionBlobLoaders.set(dup.id, async () => file);
               }
+              bindLrc(file, dup.id);
               skipped++;
             } else {
               const relPath =
@@ -352,6 +376,7 @@ export class LocalMusicRepository implements IMusicRepository {
                 mimeType: file.type,
               });
               this.sessionBlobLoaders.set(track.id, async () => file);
+              bindLrc(file, track.id);
               this.registerTrackInDedupeMap(dedupeMap, track);
               void trackStore.put(track);
               added.push(track);
@@ -383,6 +408,7 @@ export class LocalMusicRepository implements IMusicRepository {
 
         if (dup) {
           this.sessionBlobLoaders.set(dup.id, async () => safeBlob);
+          bindLrc(file, dup.id);
           if (dup.fileName.toLowerCase() === file.name.toLowerCase()) {
             await withTimeout(db.put('audioBlobs', { id: dup.id, blob: safeBlob }), 5000, '');
           }
@@ -408,6 +434,7 @@ export class LocalMusicRepository implements IMusicRepository {
           };
 
           this.sessionBlobLoaders.set(finalTrack.id, async () => safeBlob);
+          bindLrc(file, finalTrack.id);
           this.registerTrackInDedupeMap(dedupeMap, finalTrack);
 
           const tx = db.transaction(['tracks', 'audioBlobs'], 'readwrite');
@@ -914,6 +941,64 @@ export class LocalMusicRepository implements IMusicRepository {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * 【v1.18 同名 .lrc 自動載入】若曲目還沒有歌詞，尋找與音檔同名的 .lrc：
+   * 1) 本次以「選擇資料夾／檔案」匯入時一併選到的 .lrc
+   * 2) 以資料夾控制代碼匯入者，沿相對路徑到同一資料夾找「歌名.lrc」（只用已授權的資料夾，不另跳授權視窗）
+   * 找到後永久寫入曲庫，之後不必再讀檔。
+   */
+  async loadSidecarLyrics(trackId: string): Promise<Track | null> {
+    if (this.sidecarLyricsMisses.has(trackId)) return null;
+    const db = await this.getDb();
+    const existing = await db.get('tracks', trackId);
+    if (!existing || existing.lyrics?.trim()) return null;
+
+    let text: string | null = null;
+    const sessionLrc = this.sessionLrcFiles.get(trackId);
+    if (sessionLrc) {
+      text = await withTimeout(sessionLrc.text(), 3000, null);
+    }
+
+    if (!text) {
+      const handleRecord = await db.get('audioHandles', trackId);
+      const relPath =
+        handleRecord?.relativePath ||
+        (trackId.startsWith('handle_') ? trackId.slice('handle_'.length) : '');
+      const rootRecord = await db.get('dirHandles', 'primary_music_dir');
+      const root = rootRecord?.handle as
+        | (FileSystemDirectoryHandle & {
+            queryPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
+          })
+        | undefined;
+      if (relPath && root) {
+        let granted = this.rootDirGranted;
+        if (!granted) {
+          granted =
+            typeof root.queryPermission !== 'function' ||
+            (await root.queryPermission({ mode: 'read' })) === 'granted';
+        }
+        if (granted) {
+          const lrcPath = relPath.replace(/\.[^./]+$/, '') + '.lrc';
+          const lrcFile = await this.resolveFileFromRoot(root, lrcPath);
+          if (lrcFile) text = await withTimeout(lrcFile.text(), 3000, null);
+        } else {
+          // 尚未授權（例如手機剛開啟）：先不記為找不到，授權後再試
+          return null;
+        }
+      }
+    }
+
+    const cleaned = text?.replace(/^\uFEFF/, '').trim();
+    if (!cleaned) {
+      this.sidecarLyricsMisses.add(trackId);
+      return null;
+    }
+    const updated: Track = { ...existing, lyrics: cleaned };
+    await db.put('tracks', updated);
+    this.sessionLrcFiles.delete(trackId);
+    return updated;
   }
 
   async getTrackAudioUrl(trackId: string): Promise<string | null> {

@@ -459,6 +459,26 @@ export const App: React.FC = () => {
     };
   }, [dynamicAccentEnabled, player.currentTrack]);
 
+  // v1.18：目前歌曲沒有歌詞時，自動載入音檔旁的同名 .lrc（開始播放或打開歌詞視窗時嘗試）
+  const sidecarTrackId = player.currentTrack?.id;
+  const sidecarNeedsLyrics = Boolean(player.currentTrack && !player.currentTrack.lyrics?.trim());
+  useEffect(() => {
+    if (!sidecarTrackId || !sidecarNeedsLyrics || !repository.loadSidecarLyrics) return;
+    if (!player.isPlaying && !lyricsOpen) return;
+    let cancelled = false;
+    void repository
+      .loadSidecarLyrics(sidecarTrackId)
+      .then((updated) => {
+        if (!cancelled && updated) {
+          setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [sidecarTrackId, sidecarNeedsLyrics, player.isPlaying, lyricsOpen, repository]);
+
   // 電腦端擴充快捷鍵：A 加入歌單、L 動態歌詞、Q 待播佇列
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

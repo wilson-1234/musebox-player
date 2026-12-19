@@ -54,6 +54,9 @@ export interface IMusicRepository {
 
   getTrackAudioUrl(trackId: string): Promise<string | null>;
 
+  /** v1.18：曲目沒有歌詞時，自動載入與音檔同名的 .lrc，成功則回傳更新後的曲目 */
+  loadSidecarLyrics?(trackId: string): Promise<Track | null>;
+
   releaseTrackAudioUrl(url: string): void;
 
   updateTrackMetadata(trackId: string, patch: TrackEditablePatch): Promise<Track | null>;
