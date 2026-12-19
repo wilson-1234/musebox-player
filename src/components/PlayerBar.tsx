@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ChevronDown,
   FileText,
@@ -24,6 +24,8 @@ import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, RepeatMode, Track } from '../ty
 import { formatDuration } from '../utils/formatters';
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
+import { LyricsPackImportButton } from './LyricsModal';
+import { SyncedLyricsView, hasDisplayableLyrics } from './SyncedLyricsView';
 
 interface PlayerBarProps {
   currentTrack: Track | null;
@@ -52,6 +54,9 @@ interface PlayerBarProps {
   onToggleFavorite?: (track: Track) => void;
   onAddToPlaylist?: (track: Track) => void;
   onOpenLyrics?: () => void;
+  /** v1.21：放大播放器內嵌動態歌詞（時間校正會寫回歌詞） */
+  onSaveLyrics?: (trackId: string, lyricsText: string, options?: { silent?: boolean }) => Promise<void>;
+  onImportLyricsPack?: (file: File) => void;
   onOpenEqualizer?: () => void;
   onOpenQueue?: () => void;
   onSelectArtist?: (artist: string) => void;
@@ -90,11 +95,17 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleFavorite,
   onAddToPlaylist,
   onOpenLyrics,
+  onSaveLyrics,
+  onImportLyricsPack,
   onOpenEqualizer,
   onOpenQueue,
   onSelectArtist,
 }) => {
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
+  // v1.21：只在放大播放器顯示動態歌詞；迷你播放列維持精簡，方便切歌與暫停
+  const lyricsText = currentTrack?.lyrics;
+  const hasLyrics = useMemo(() => hasDisplayableLyrics(currentTrack), [lyricsText]); // eslint-disable-line react-hooks/exhaustive-deps
+  const showExpandedLyrics = Boolean(currentTrack && onSaveLyrics && hasLyrics);
 
   const hasActiveAudioFx =
     eqEnabled || playbackRate !== 1.0 || abLoop.a !== null || sleepTimerMode !== 'off';
@@ -371,15 +382,21 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         isOpen={isMobileExpanded && Boolean(currentTrack)}
         onClose={() => setIsMobileExpanded(false)}
         title="正在播放"
-        maxWidth="28rem"
+        maxWidth={showExpandedLyrics ? '32rem' : '28rem'}
+        className={showExpandedLyrics ? 'expanded-player-dialog has-lyrics' : 'expanded-player-dialog'}
       >
         {currentTrack && (
-          <div className="expanded-player">
-            <div className="expanded-cover-wrap">
-              <TrackCover track={currentTrack} size="xl" isPlaying={isPlaying} />
-            </div>
+          <div className={`expanded-player ${showExpandedLyrics ? 'has-lyrics' : ''}`}>
+            {!showExpandedLyrics && (
+              <div className="expanded-cover-wrap">
+                <TrackCover track={currentTrack} size="xl" isPlaying={isPlaying} />
+              </div>
+            )}
 
             <div className="expanded-meta-row">
+              {showExpandedLyrics && (
+                <TrackCover track={currentTrack} size="lg" isPlaying={isPlaying} />
+              )}
               <div className="expanded-meta-text">
                 <h2 className="expanded-title">{currentTrack.title}</h2>
                 <p className="expanded-artist">
@@ -415,6 +432,33 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 )}
               </div>
             </div>
+
+            {showExpandedLyrics && onSaveLyrics ? (
+              <SyncedLyricsView
+                track={currentTrack}
+                currentTime={currentTime}
+                active={isMobileExpanded}
+                onSeekTo={onSeekTo}
+                onSaveLyrics={onSaveLyrics}
+                variant="player"
+                className="expanded-lyrics"
+              />
+            ) : (
+              <div className="expanded-no-lyrics">
+                <span>暫無歌詞</span>
+                {onOpenLyrics && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenLyrics}>
+                    匯入 .lrc
+                  </button>
+                )}
+                {onImportLyricsPack && (
+                  <LyricsPackImportButton
+                    onImport={onImportLyricsPack}
+                    className="btn btn-ghost btn-sm file-label-btn"
+                  />
+                )}
+              </div>
+            )}
 
             <div className="expanded-timeline">
               <input

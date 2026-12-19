@@ -7,6 +7,8 @@ interface ModalDialogProps {
   title: string;
   children: React.ReactNode;
   maxWidth?: string;
+  /** v1.21：額外 class（例如放大播放器需要固定高度） */
+  className?: string;
 }
 
 /**
@@ -20,6 +22,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   title,
   children,
   maxWidth = '30rem',
+  className,
 }) => {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
@@ -62,7 +65,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog"
+      className={className ? `modal-dialog ${className}` : 'modal-dialog'}
       style={{ '--modal-max-w': maxWidth } as React.CSSProperties}
       aria-labelledby={titleId}
       onClose={() => {

@@ -1103,6 +1103,75 @@ export class LocalMusicRepository implements IMusicRepository {
     return saved;
   }
 
+  /**
+   * 【v1.21 歌詞包匯入】Android APK 無法讀取音檔旁的 .lrc，改由使用者一次選取 echo-lyrics-pack.json。
+   * 配對順序（皆不分大小寫、不含副檔名）：
+   * 1) 相對路徑完全相同
+   * 2) 路徑尾端相同且唯一（綁定的是音樂總資料夾底下的子資料夾時）
+   * 3) 檔名相同且在歌詞包中唯一
+   * 只替「還沒有歌詞」的曲目寫入，以批次交易保存。
+   */
+  async importLyricsPack(lyrics: Record<string, string>): Promise<{ matched: number; total: number }> {
+    const norm = (p: string) =>
+      p.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\.[^./]+$/, '').toLowerCase();
+    const baseOf = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+
+    const byPath = new Map<string, string>();
+    const byBase = new Map<string, string[]>();
+    for (const [rawKey, text] of Object.entries(lyrics)) {
+      if (typeof text !== 'string') continue;
+      const cleaned = text.replace(/^\uFEFF/, '').trim();
+      if (!cleaned) continue;
+      const key = norm(rawKey);
+      byPath.set(key, cleaned);
+      const base = baseOf(key);
+      const list = byBase.get(base);
+      if (list) list.push(key);
+      else byBase.set(base, [key]);
+    }
+
+    const db = await this.getDb();
+    const [allTracks, handleRecords] = await Promise.all([db.getAll('tracks'), db.getAll('audioHandles')]);
+    const relPathById = new Map<string, string>();
+    for (const rec of handleRecords) {
+      if (rec.relativePath) relPathById.set(rec.id, rec.relativePath);
+    }
+
+    const findLyrics = (track: Track): string | null => {
+      const rel =
+        relPathById.get(track.id) ||
+        (track.id.startsWith('handle_') ? track.id.slice('handle_'.length) : '');
+      const fileKey = norm(track.fileName || '');
+      if (rel) {
+        const relKey = norm(rel);
+        const exact = byPath.get(relKey);
+        if (exact) return exact;
+        const candidates = byBase.get(baseOf(relKey)) ?? [];
+        const suffix = candidates.filter(
+          (k) => k.endsWith(`/${relKey}`) || relKey.endsWith(`/${k}`)
+        );
+        if (suffix.length === 1) return byPath.get(suffix[0]) ?? null;
+      }
+      const base = baseOf(fileKey);
+      if (!base) return null;
+      const sameName = byBase.get(base) ?? [];
+      return sameName.length === 1 ? byPath.get(sameName[0]) ?? null : null;
+    };
+
+    const updates: Track[] = [];
+    let matched = 0;
+    for (const track of allTracks) {
+      if (track.lyrics?.trim()) continue;
+      const text = findLyrics(track);
+      if (!text) continue;
+      updates.push({ ...track, lyrics: text });
+      this.sidecarLyricsMisses.delete(track.id);
+      if (updates.length >= 100) matched += await this.saveLyricsBatch(db, updates.splice(0));
+    }
+    if (updates.length) matched += await this.saveLyricsBatch(db, updates);
+    return { matched, total: byPath.size };
+  }
+
   /** 以單一交易批次寫入歌詞，回傳成功筆數 */
   private async saveLyricsBatch(db: IDBPDatabase<MuseBoxDB>, batch: Track[]): Promise<number> {
     try {

@@ -2196,6 +2196,7 @@ dialog::backdrop {
 }
 
 .lyrics-scroll-box {
+  position: relative; /* v1.21：offsetTop 以此為基準計算置中捲動 */
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -2205,11 +2206,26 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
+/* v1.21：有時間軸的歌詞固定高度，上下留白讓第一句與最後一句也能捲到正中央 */
+.lyrics-scroll-box.is-synced {
+  block-size: 52dvh;
+  scroll-padding-block: 40%;
+}
+
+.lyrics-scroll-spacer {
+  flex: 0 0 auto;
+  block-size: 22dvh;
+}
+
 .lyrics-tip {
   margin: 0 0 0.5rem;
   font-size: 0.75rem;
   color: var(--text-muted);
   text-align: center;
+}
+
+.lyrics-scroll-box.is-synced .lyrics-tip {
+  margin-block-end: 18dvh;
 }
 
 .lyric-line {
@@ -2223,13 +2239,15 @@ dialog::backdrop {
   line-height: 1.5;
   text-align: center;
   transition:
-    color 0.15s,
-    background-color 0.15s,
-    transform 0.15s;
+    color 0.2s,
+    background-color 0.2s,
+    opacity 0.2s,
+    transform 0.2s;
 }
 
 .lyric-line--synced {
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .lyric-line--synced:hover {
@@ -2237,11 +2255,192 @@ dialog::backdrop {
   color: var(--text-primary);
 }
 
+/* v1.21：已唱過的句子淡一點，目前句放大＋由左至右填色（--lyric-progress 每畫格更新） */
+.lyric-line.is-past {
+  opacity: 0.55;
+}
+
 .lyric-line.is-active {
-  color: var(--accent-hover);
+  color: var(--text-primary);
   background: var(--bg-active);
   font-weight: 700;
-  font-size: 1.04rem;
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.lyric-line.is-active .lyric-line-text {
+  background-image: linear-gradient(
+    90deg,
+    var(--accent) var(--lyric-progress, 0%),
+    var(--text-primary) var(--lyric-progress, 0%)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyric-line {
+    transition: none;
+  }
+  .lyric-line.is-active {
+    transform: none;
+  }
+}
+
+/* v1.21：歌詞時間校正列 */
+.lyrics-offset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.6rem;
+  padding: 0.4rem 0.55rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.lyrics-offset-label strong {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.lyrics-offset-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+}
+
+.lyrics-offset-btns .btn {
+  padding-inline: 0.5rem;
+  min-block-size: 2rem;
+}
+
+@media (max-width: 640px) {
+  .lyrics-offset-bar {
+    justify-content: center;
+  }
+  .lyrics-offset-btns {
+    justify-content: center;
+  }
+}
+
+/* v1.21：共用歌詞檢視（歌詞視窗＋放大播放器） */
+.synced-lyrics {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-block-size: 0;
+}
+
+.lyrics-offset-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.1rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 放大播放器：固定為接近全螢幕高度，歌詞區吃掉剩餘空間 */
+.modal-dialog.expanded-player-dialog.has-lyrics[open] {
+  display: flex;
+  flex-direction: column;
+  block-size: min(calc(100dvh - 1.5rem), 52rem);
+}
+
+.modal-dialog.expanded-player-dialog.has-lyrics .modal-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  max-block-size: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-block: 0.75rem;
+}
+
+.expanded-player.has-lyrics {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  gap: 0.7rem;
+}
+
+.expanded-player.has-lyrics .expanded-meta-row {
+  justify-content: flex-start;
+}
+
+.expanded-player.has-lyrics .expanded-meta-text {
+  flex: 1 1 auto;
+}
+
+.expanded-player.has-lyrics .expanded-title {
+  font-size: 1.02rem;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.expanded-lyrics {
+  flex: 1 1 auto;
+  inline-size: 100%;
+  min-block-size: 9rem;
+}
+
+.synced-lyrics--player .lyrics-scroll-box {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  block-size: auto;
+  max-block-size: none;
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-hover);
+  -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
+}
+
+.synced-lyrics--player .lyrics-scroll-box.is-synced .lyrics-tip {
+  margin-block-end: 8dvh;
+}
+
+.synced-lyrics--player .lyrics-scroll-spacer {
+  block-size: 12dvh;
+}
+
+.synced-lyrics--player .lyrics-offset-bar {
+  padding: 0.25rem 0.45rem;
+}
+
+.synced-lyrics--player .lyric-line {
+  font-size: 0.98rem;
+}
+
+/* 沒有歌詞時只佔一行 */
+.expanded-no-lyrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .expanded-player.has-lyrics .expanded-volume-row {
+    display: none; /* 手機用實體音量鍵，把空間讓給歌詞 */
+  }
+}
+
+@media (max-height: 640px) {
+  .expanded-player.has-lyrics .expanded-volume-row {
+    display: none;
+  }
 }
 
 /* 待播佇列視窗 */

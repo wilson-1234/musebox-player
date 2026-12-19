@@ -33,7 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { EqualizerModal } from './components/EqualizerModal';
-import { LyricsModal } from './components/LyricsModal';
+import { LyricsModal, LyricsPackImportButton } from './components/LyricsModal';
 import {
   APP_VERSION,
   AddToPlaylistModal,
@@ -904,11 +904,38 @@ export const App: React.FC = () => {
   );
 
   const handleSaveLyrics = useCallback(
-    async (trackId: string, lyricsText: string) => {
+    async (trackId: string, lyricsText: string, options?: { silent?: boolean }) => {
       const updated = await repository.updateTrackMetadata(trackId, { lyrics: lyricsText });
       if (updated) {
         setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
-        showToast('已儲存動態歌詞');
+        if (!options?.silent) showToast('已儲存動態歌詞');
+      }
+    },
+    [repository, showToast]
+  );
+
+  // v1.21：匯入歌詞包（echo-lyrics-pack.json），一次替全部歌曲配對同名歌詞
+  const handleImportLyricsPack = useCallback(
+    async (file: File) => {
+      if (!repository.importLyricsPack) {
+        showToast('目前的曲庫模式不支援匯入歌詞包');
+        return;
+      }
+      try {
+        const data = JSON.parse(await file.text()) as { format?: string; lyrics?: unknown };
+        if (data?.format !== 'echo-lyrics-pack' || !data.lyrics || typeof data.lyrics !== 'object') {
+          showToast('這不是余音 Echo 的歌詞包（echo-lyrics-pack.json）');
+          return;
+        }
+        const res = await repository.importLyricsPack(data.lyrics as Record<string, string>);
+        if (res.matched > 0) {
+          setTracks(await repository.getAllTracks());
+          showToast(`已從歌詞包載入 ${res.matched} 首歌詞`);
+        } else {
+          showToast(`歌詞包共 ${res.total} 首，沒有找到尚無歌詞且檔名相符的歌曲`);
+        }
+      } catch {
+        showToast('歌詞包讀取失敗，請確認檔案是 echo-lyrics-pack.json');
       }
     },
     [repository, showToast]
@@ -1844,6 +1871,14 @@ export const App: React.FC = () => {
                 </button>
               )}
 
+              {/* v1.21：Android 無法讀取音檔旁的 .lrc，改匯入整份歌詞包 */}
+              {activeTab.kind === 'all' && tracks.length > 0 && storageMode === 'local' && (
+                <LyricsPackImportButton
+                  onImport={(f) => void handleImportLyricsPack(f)}
+                  className="btn btn-ghost btn-sm file-label-btn"
+                />
+              )}
+
               {activeTab.kind === 'playlist' && sortField !== 'custom' && (
                 <button
                   type="button"
@@ -2017,6 +2052,8 @@ export const App: React.FC = () => {
         onToggleFavorite={(t) => void handleToggleFavorite(t)}
         onAddToPlaylist={(t) => setAddingTrackToPlaylist(t)}
         onOpenLyrics={() => setLyricsOpen(true)}
+        onSaveLyrics={handleSaveLyrics}
+        onImportLyricsPack={storageMode === 'local' ? (f) => void handleImportLyricsPack(f) : undefined}
         onOpenEqualizer={() => setEqualizerOpen(true)}
         onOpenQueue={() => setQueueOpen(true)}
         onSelectArtist={(artist) => switchTab({ kind: 'artists', selectedArtist: artist })}
@@ -2112,6 +2149,7 @@ export const App: React.FC = () => {
         currentTime={player.currentTime}
         onSeekTo={player.seekTo}
         onSaveLyrics={handleSaveLyrics}
+        onImportLyricsPack={storageMode === 'local' ? (f) => void handleImportLyricsPack(f) : undefined}
       />
 
       <QueueModal

@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Edit3, FileText, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Edit3, FileText, PackageOpen, Upload } from 'lucide-react';
 import { Track } from '../types/music';
-import { findActiveLyricIndex, parseLrcLyrics } from '../utils/lrcParser';
+import { parseLrcLyrics } from '../utils/lrcParser';
 import { ModalDialog } from './ModalDialog';
+import { SyncedLyricsView } from './SyncedLyricsView';
 
 interface LyricsModalProps {
   isOpen: boolean;
@@ -10,8 +11,31 @@ interface LyricsModalProps {
   track: Track | null;
   currentTime: number;
   onSeekTo: (seconds: number) => void;
-  onSaveLyrics: (trackId: string, lyricsText: string) => Promise<void>;
+  onSaveLyrics: (trackId: string, lyricsText: string, options?: { silent?: boolean }) => Promise<void>;
+  /** v1.21：匯入整份歌詞包（.json），依檔名配對全部歌曲 */
+  onImportLyricsPack?: (file: File) => void;
 }
+
+/** v1.21：「匯入歌詞包」按鈕（一般 file input，Android WebView 也能用） */
+export const LyricsPackImportButton: React.FC<{ onImport: (file: File) => void; className?: string }> = ({
+  onImport,
+  className = 'btn btn-secondary btn-sm file-label-btn',
+}) => (
+  <label className={className} title="一次匯入全部歌曲的同名歌詞（echo-lyrics-pack.json）">
+    <PackageOpen size={14} />
+    匯入歌詞包
+    <input
+      type="file"
+      accept=".json,application/json"
+      className="sr-only-file-input"
+      onChange={(e) => {
+        const f = e.target.files?.[0];
+        if (f) onImport(f);
+        e.currentTarget.value = '';
+      }}
+    />
+  </label>
+);
 
 export const LyricsModal: React.FC<LyricsModalProps> = ({
   isOpen,
@@ -20,10 +44,10 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({
   currentTime,
   onSeekTo,
   onSaveLyrics,
+  onImportLyricsPack,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const activeLineRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (track) {
@@ -32,17 +56,7 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({
     }
   }, [track]);
 
-  const parsed = useMemo(() => parseLrcLyrics(track?.lyrics), [track?.lyrics]);
-  const activeIndex = useMemo(() => {
-    if (!parsed.isSynced) return -1;
-    return findActiveLyricIndex(parsed.lines, currentTime);
-  }, [parsed, currentTime]);
-
-  useEffect(() => {
-    if (isOpen && !isEditing && activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [activeIndex, isOpen, isEditing]);
+  const hasLines = useMemo(() => parseLrcLyrics(track?.lyrics).lines.length > 0, [track?.lyrics]);
 
   const handleImportLrcFile = async (file: File) => {
     if (!track) return;
@@ -118,38 +132,29 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({
                 </button>
               </div>
             </div>
-          ) : parsed.lines.length === 0 ? (
+          ) : !hasLines ? (
             <div className="lyrics-empty">
               <FileText size={32} className="muted-icon" />
               <p>這首歌目前尚未內嵌歌詞。</p>
               <p className="form-hint">
                 你可以點擊上方「匯入 .lrc / .txt」載入動態時間軸歌詞，或點「編輯歌詞」直接貼上，系統會自動永久保存！
               </p>
+              {onImportLyricsPack && (
+                <>
+                  <p className="form-hint">手機上可直接匯入整份歌詞包，一次配對全部歌曲：</p>
+                  <LyricsPackImportButton onImport={onImportLyricsPack} />
+                </>
+              )}
             </div>
           ) : (
-            <div className="lyrics-scroll-box">
-              {parsed.isSynced && (
-                <p className="lyrics-tip">點擊任一句歌詞可直接跳轉至該時間點</p>
-              )}
-              {parsed.lines.map((line, idx) => {
-                const isActive = idx === activeIndex;
-                return parsed.isSynced ? (
-                  <button
-                    key={`${line.time}-${idx}`}
-                    ref={isActive ? activeLineRef : undefined}
-                    type="button"
-                    className={`lyric-line lyric-line--synced ${isActive ? 'is-active' : ''}`}
-                    onClick={() => onSeekTo(line.time)}
-                  >
-                    {line.text}
-                  </button>
-                ) : (
-                  <p key={idx} className="lyric-line">
-                    {line.text}
-                  </p>
-                );
-              })}
-            </div>
+            <SyncedLyricsView
+              track={track}
+              currentTime={currentTime}
+              active={isOpen && !isEditing}
+              onSeekTo={onSeekTo}
+              onSaveLyrics={onSaveLyrics}
+              variant="modal"
+            />
           )}
         </div>
       )}
