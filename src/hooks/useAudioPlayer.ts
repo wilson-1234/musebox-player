@@ -877,9 +877,19 @@ export function useAudioPlayer({
         title: currentTrack.title,
         artist: currentTrack.artist,
         album: currentTrack.album,
+        // Android 鎖定畫面／通知列不支援 SVG，預設封面改用 PNG；內嵌封面依 data URL 取得真實 MIME
         artwork: currentTrack.coverDataUrl
-          ? [{ src: currentTrack.coverDataUrl, sizes: '240x240', type: 'image/jpeg' }]
-          : [{ src: `${import.meta.env.BASE_URL}icon.svg`, sizes: '512x512', type: 'image/svg+xml' }],
+          ? [
+              {
+                src: currentTrack.coverDataUrl,
+                sizes: '240x240',
+                type: /^data:([^;,]+)/.exec(currentTrack.coverDataUrl)?.[1] || 'image/jpeg',
+              },
+            ]
+          : [
+              { src: `${import.meta.env.BASE_URL}icon-192.png`, sizes: '192x192', type: 'image/png' },
+              { src: `${import.meta.env.BASE_URL}icon-512.png`, sizes: '512x512', type: 'image/png' },
+            ],
       });
     }
 

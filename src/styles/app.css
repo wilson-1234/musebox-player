@@ -641,13 +641,16 @@ select {
   display: none;
 }
 
-.track-row:hover .row-num {
-  display: none;
-}
+/* 僅真正支援滑鼠懸停的裝置才切換播放圖示，避免 Android 觸控點擊後殘留 hover 狀態 */
+@media (hover: hover) {
+  .track-row:hover .row-num {
+    display: none;
+  }
 
-.track-row:hover .row-hover-play {
-  display: block;
-  color: var(--text-primary);
+  .track-row:hover .row-hover-play {
+    display: block;
+    color: var(--text-primary);
+  }
 }
 
 .track-col-main {
@@ -780,7 +783,7 @@ select {
   .track-list-container.density-compact .track-sub-line {
     max-inline-size: none;
     margin-block-start: 0.05rem;
-    font-size: 0.71rem;
+    font-size: 0.75rem;
   }
 
   .track-col-date,
@@ -1730,7 +1733,7 @@ dialog::backdrop {
   }
 
   .top-bar {
-    padding: 0.6rem 0.75rem;
+    padding: calc(0.6rem + env(safe-area-inset-top, 0px)) 0.75rem 0.6rem;
     gap: 0.45rem;
   }
 
@@ -1811,8 +1814,8 @@ dialog::backdrop {
   }
 
   .player-bar .play-hero-btn {
-    inline-size: 36px;
-    block-size: 36px;
+    inline-size: 48px;
+    block-size: 48px;
   }
 
   .mobile-bottom-nav {
@@ -1833,7 +1836,7 @@ dialog::backdrop {
     border: 0;
     background: transparent;
     color: var(--text-muted);
-    font-size: 0.69rem;
+    font-size: 0.75rem;
     cursor: pointer;
   }
 
@@ -1910,6 +1913,7 @@ dialog::backdrop {
 }
 
 .theme-dot-btn {
+  position: relative;
   inline-size: 22px;
   block-size: 22px;
   border-radius: 50%;
@@ -2363,4 +2367,92 @@ dialog::backdrop {
 .density-seg-btn.is-active {
   background: var(--accent);
   color: #fff;
+}
+
+/* ===================== v1.16 Android 手機觸控與安全區域優化 ===================== */
+/* 主題圓點：視覺 22px，透過偽元素擴大可點擊範圍至 36px */
+.theme-dot-btn::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+}
+
+/* Firefox for Android 滑桿圓鈕 */
+.range-slider::-moz-range-thumb {
+  inline-size: 13px;
+  block-size: 13px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.range-slider::-moz-range-track {
+  background: transparent;
+}
+
+@media (max-width: 860px) {
+  /* 橫向瀏海／挖孔螢幕左右安全區域（viewport-fit=cover 後生效） */
+  .app-shell {
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+
+  /* 觸控目標至少 44×44（Android Material 建議 48dp） */
+  .icon-btn,
+  .icon-btn--sm {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+
+  /* 清單列為虛擬滾動固定行高（精簡 40px），列內按鈕取 40px 以免撐破行高 */
+  .track-row .icon-btn,
+  .track-row .icon-btn--sm {
+    inline-size: 40px;
+    block-size: 40px;
+  }
+
+  .drag-handle-btn {
+    min-inline-size: 40px;
+    min-block-size: 40px;
+    padding: 0;
+  }
+
+  .track-index-play {
+    inline-size: 40px;
+    block-size: 40px;
+  }
+
+  /* 迷你播放列：上一首／播放／下一首三鍵在 360px 寬螢幕仍不溢出 */
+  .player-controls {
+    gap: 0;
+  }
+
+  /* 滑桿：可觸控高度約 24px、圓鈕約 20px，視覺軌道維持 5px */
+  .range-slider {
+    block-size: 24px;
+    background-clip: content-box;
+    padding-block: 9.5px;
+    box-sizing: border-box;
+  }
+
+  .range-slider::-webkit-slider-thumb {
+    inline-size: 20px;
+    block-size: 20px;
+  }
+
+  .range-slider::-moz-range-thumb {
+    inline-size: 20px;
+    block-size: 20px;
+  }
+
+  /* 手機最小字級 0.75rem */
+  .version-tag,
+  .lang-badge,
+  .seek-step-label,
+  .status-pill,
+  .eq-db-val,
+  .eq-freq-label {
+    font-size: 0.75rem;
+  }
 }
