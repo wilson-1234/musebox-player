@@ -208,7 +208,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
               <button
                 type="button"
-                className="icon-btn desktop-only"
+                className="icon-btn"
                 onClick={onPrev}
                 disabled={!currentTrack}
                 aria-label="上一首"
@@ -219,7 +219,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
               <button
                 type="button"
-                className="icon-btn seek-step-btn"
+                className="icon-btn seek-step-btn desktop-only"
                 onClick={() => onSeekBy(-10)}
                 disabled={!currentTrack}
                 aria-label="快退 10 秒"
@@ -241,7 +241,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
               <button
                 type="button"
-                className="icon-btn seek-step-btn"
+                className="icon-btn seek-step-btn desktop-only"
                 onClick={() => onSeekBy(10)}
                 disabled={!currentTrack}
                 aria-label="快進 10 秒"
