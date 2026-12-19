@@ -1,4 +1,4 @@
-# lyrics-next：v1.22 之後的動態歌詞加強（實驗分支）
+# next 分支：動態歌詞加強（實驗中，之後與標籤加強一起成為 v1.24）
 
 這個分支**不會自動上線**。早上看過覺得可以，就把它合併進 main；不滿意就停在穩定版本。
 
@@ -7,7 +7,7 @@
 - `lyrics-stable-v1.22`：v1.22 動態歌詞（一鍵對齊、平滑捲動、間奏三點）
 - `v1.23-stable`：v1.22 ＋ 另一個工作做的 AI 語言／風格標籤（早上的合併退回點）
 
-## 這個分支多做了什麼
+## 這個分支多做了什麼（動態歌詞部分）
 
 | 提交 | 內容 |
 | --- | --- |
@@ -27,8 +27,9 @@
 - 採用（早上覺得可以）：
   ```
   git checkout main
-  git merge --ff-only lyrics-next   # 若 main 之後又有其他提交，改用 git merge lyrics-next
+  git merge --ff-only next   # 若 main 之後又有其他提交，改用 git merge next
   npm run build
   git push origin main
   ```
 - 退回／不採用：什麼都不用做，main 維持在 `v1.23-stable`（或 `lyrics-stable-v1.22`）。
+- 另外的標籤加強（曲庫分析、批次編輯、篩選）由另一個工作加在同一個 `next` 分支上。
