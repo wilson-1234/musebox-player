@@ -2215,7 +2215,8 @@ dialog::backdrop {
 
 .lyrics-scroll-spacer {
   flex: 0 0 auto;
-  block-size: calc(var(--lyrics-box-h, 40dvh) * 0.62);
+  /* 上限避免容器高度未定時留白與高度互相放大 */
+  block-size: min(calc(var(--lyrics-box-h, 40dvh) * 0.62), 45dvh);
 }
 
 .lyrics-tip {
@@ -2226,7 +2227,7 @@ dialog::backdrop {
 }
 
 .lyrics-scroll-box.is-synced .lyrics-tip {
-  margin-block-end: calc(var(--lyrics-box-h, 40dvh) * 0.25);
+  margin-block-end: min(calc(var(--lyrics-box-h, 40dvh) * 0.25), 20dvh);
 }
 
 .lyric-line {
@@ -2555,6 +2556,74 @@ dialog::backdrop {
   }
   .synced-lyrics.is-align-mode .lyric-line--synced {
     filter: none !important;
+  }
+}
+
+/* lyrics-next：藍牙耳機延遲補償列 */
+.lyrics-latency-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  inline-size: 100%;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.lyrics-latency-row .btn {
+  min-inline-size: 2rem;
+  padding-inline: 0.4rem;
+}
+
+/* lyrics-next：寬螢幕（電腦）放大播放器改為左右兩欄——左邊封面與控制、右邊歌詞 */
+@media (min-width: 1000px) and (min-height: 600px) {
+  .modal-dialog.expanded-player-dialog.has-lyrics {
+    inline-size: min(64rem, calc(100% - 3rem));
+  }
+
+  .expanded-player.has-lyrics {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    /* 左欄上下留白置中；右欄歌詞佔滿全部高度 */
+    grid-template-rows: minmax(0, 1fr) repeat(6, auto) minmax(0, 1fr);
+    column-gap: 1.75rem;
+    row-gap: 0.85rem;
+  }
+
+  .expanded-player.has-lyrics > * {
+    grid-column: 1;
+  }
+
+  .expanded-player.has-lyrics > .expanded-meta-row { grid-row: 2; }
+  .expanded-player.has-lyrics > .expanded-timeline { grid-row: 3; }
+  .expanded-player.has-lyrics > .expanded-controls-main { grid-row: 4; }
+  .expanded-player.has-lyrics > .expanded-volume-row { grid-row: 5; }
+  .expanded-player.has-lyrics > .expanded-tools-row { grid-row: 6; }
+  .expanded-player.has-lyrics > .full-width { grid-row: 7; }
+
+  .expanded-player.has-lyrics > .expanded-lyrics {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    min-block-size: 0;
+    overflow: hidden;
+    /* 對話框高度固定為 min(100dvh − 1.5rem, 52rem)，扣掉標題列與內距即為歌詞欄高度 */
+    block-size: calc(min(100dvh - 1.5rem, 52rem) - 5.5rem);
+  }
+
+  .expanded-player.has-lyrics .expanded-meta-row {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .expanded-player.has-lyrics .expanded-meta-row .track-cover--lg {
+    inline-size: min(220px, 22vw);
+    border-radius: 16px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+  }
+
+  .expanded-player.has-lyrics .expanded-volume-row {
+    display: flex;
   }
 }
 

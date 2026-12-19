@@ -68,6 +68,44 @@ export function hasDisplayableLyrics(track: Track | null | undefined): boolean {
 
 type PlainItem = { kind: 'plain'; text: string };
 
+/** lyrics-next：全域「藍牙耳機延遲補償」（所有歌曲共用，存在 localStorage） */
+const LATENCY_STORAGE_KEY = 'echo-lyrics-latency-ms';
+const LATENCY_EVENT = 'echo-lyrics-latency-change';
+const LATENCY_MAX_MS = 1000;
+
+function readLatencyMs(): number {
+  try {
+    const n = Number(localStorage.getItem(LATENCY_STORAGE_KEY));
+    return Number.isFinite(n) ? Math.max(0, Math.min(LATENCY_MAX_MS, n)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function useLyricsLatency(): [number, (ms: number) => void] {
+  const [latencyMs, setLatencyState] = useState(readLatencyMs);
+  useEffect(() => {
+    const sync = () => setLatencyState(readLatencyMs());
+    window.addEventListener(LATENCY_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(LATENCY_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+  const setLatency = useCallback((ms: number) => {
+    const v = Math.max(0, Math.min(LATENCY_MAX_MS, Math.round(ms / 50) * 50));
+    try {
+      localStorage.setItem(LATENCY_STORAGE_KEY, String(v));
+    } catch {
+      // 無法保存時僅本次有效
+    }
+    setLatencyState(v);
+    window.dispatchEvent(new Event(LATENCY_EVENT));
+  }, []);
+  return [latencyMs, setLatency];
+}
+
 /**
  * 共用歌詞捲動檢視（歌詞視窗與放大播放器都使用）。
  * v1.21：每畫格讀取播放秒數、目前句填色、手動捲動暫停 3 秒、時間校正、純文字依進度捲動
@@ -121,7 +159,9 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
   }, [lyricsText, onSaveLyrics, parsed.offsetMs, pendingOffsetMs, trackId]);
 
   /** 已解析時間只含「已保存」的 offset，尚未保存的差值在查詢時補上 */
-  const offsetDeltaSec = (pendingOffsetMs - parsed.offsetMs) / 1000;
+  const [latencyMs, setLatencyMs] = useLyricsLatency();
+  /** 查詢用秒差：尚未保存的校正差值 − 藍牙延遲（耳機聲音較晚到，歌詞也要晚一點） */
+  const lookupShiftSec = (pendingOffsetMs - parsed.offsetMs - latencyMs) / 1000;
 
   const clampOffset = (ms: number) => Math.max(-600000, Math.min(600000, Math.round(ms)));
   const adjustOffset = useCallback((deltaMs: number) => {
@@ -140,7 +180,9 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
       const now = live ? live.time : currentTimePropRef.current;
       const rawSec = item.time + parsed.offsetMs / 1000;
       // 取到 50ms，之後用 ±0.5s 微調也能剛好回到 0
-      const next = clampOffset(Math.round(((rawSec - (now - TAP_REACTION_SEC)) * 1000) / 50) * 50);
+      // 對齊時扣除藍牙延遲，讓「每首歌的校正」只代表歌詞本身的時間差
+      const heardSec = now - latencyMs / 1000;
+      const next = clampOffset(Math.round(((rawSec - (heardSec - TAP_REACTION_SEC)) * 1000) / 50) * 50);
       setPendingOffsetMs(next);
       setAlignMode(false);
       setAlignNotice(`已對齊這一句：${formatOffset(next)}`);
@@ -148,7 +190,7 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
       resyncScrollRef.current = true;
       navigator.vibrate?.(15);
     },
-    [parsed.offsetMs]
+    [latencyMs, parsed.offsetMs]
   );
 
   useEffect(() => {
@@ -217,7 +259,7 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
       const live = readLiveAudio();
       const t = live ? live.time : currentTimePropRef.current;
       const paused = tickNow < userScrollUntilRef.current;
-      const lookup = t + offsetDeltaSec;
+      const lookup = t + lookupShiftSec;
 
       // 1) 計算捲動目標
       let target: number | null = null;
@@ -280,7 +322,7 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
       window.cancelAnimationFrame(raf);
       window.clearInterval(fallback);
     };
-  }, [items, offsetDeltaSec, parsed.isSynced, visible]);
+  }, [items, lookupShiftSec, parsed.isSynced, visible]);
 
   if (items.length === 0) return null;
 
@@ -324,6 +366,15 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
       >
         <RotateCcw size={13} />
       </button>
+      <div className="lyrics-latency-row" title="戴藍牙耳機時聲音會晚一點才傳到耳朵，歌詞看起來就會太早；在這裡補償（所有歌曲共用）">
+        <span>藍牙耳機延遲補償：{(latencyMs / 1000).toFixed(2)} 秒</span>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLatencyMs(latencyMs - 50)} disabled={latencyMs <= 0} aria-label="減少藍牙延遲補償">
+          −
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLatencyMs(latencyMs + 50)} disabled={latencyMs >= LATENCY_MAX_MS} aria-label="增加藍牙延遲補償">
+          ＋
+        </button>
+      </div>
     </div>
   );
 
@@ -378,7 +429,7 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
           }
           userScrollUntilRef.current = 0;
           resyncScrollRef.current = true;
-          onSeekTo(Math.max(0, item.time - offsetDeltaSec));
+          onSeekTo(Math.max(0, item.time - lookupShiftSec));
         }}
       >
         <span className="lyric-line-text">{item.text}</span>
