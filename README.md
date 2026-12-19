@@ -1,10 +1,10 @@
-# 余音 Echo v1.16 — 個人專屬跨平台音樂播放器 (Windows & Android)
+# 余音 Echo v1.17 — 個人專屬跨平台音樂播放器 (Windows & Android)
 
-### 🌐 [👉 點此開啟線上版 余音 Echo v1.16 音樂播放器（電腦／Android 手機離線安裝入口）](https://wilson-1234.github.io/musebox-player/)
+### 🌐 [👉 點此開啟線上版 余音 Echo v1.17 音樂播放器（電腦／Android 手機離線安裝入口）](https://wilson-1234.github.io/musebox-player/)
 
 融合 **Samsung Music**、**Windows 11 Media Player** 與主流開源音樂播放器（Feishin / Navidrome / Harmonoid）設計精華打造的個人專屬跨平台播放器，原生支援 **Windows 電腦**與 **Android 手機**離線使用，並同時內建 **方案 B（純本機零拷貝直讀）** 與 **方案 A（Python FastAPI 個人主機跨裝置串流同步）** 雙模式即時切換。
 
-## 核心亮點功能（v1.10～v1.16）
+## 核心亮點功能（v1.10～v1.17）
 
 - **千首超大曲庫秒速免複製匯入 ＋ 虛擬滾動極速清單（v1.13）**：支援直接綁定本機資料夾（1,800+ 首歌約 1～2 秒完成索引、不佔雙倍容量）、大型 `.zip` 零解壓秒速掛載；內建 **虛擬滾動列表（Virtual List）** 免分頁一拉到底，並提供 **緊湊／標準／寬鬆** 三段清單密度一鍵切換。
 - **12-Byte 真實容器魔數偵測**：播放前自動校正副檔名為 `.mp3` 但實為 `MP4/M4A` 或 `WebM` 封裝的音檔 MIME 類型，徹底根治中途播放中斷問題。
