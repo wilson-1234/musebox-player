@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowUpAZ,
   CheckCircle2,
+  ChevronDown,
   CheckSquare,
   Clock,
   Download,
@@ -25,6 +26,7 @@ import {
   Search,
   Settings,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   User,
@@ -92,6 +94,19 @@ const ZIP_INPUT_ID = 'musebox-zip-file-input';
 
 const localRepository = new LocalMusicRepository();
 
+
+/** v1.20：收合工具列上顯示目前排序的精簡標籤 */
+const SORT_FIELD_SHORT_LABELS: Record<SortField, string> = {
+  custom: '自訂順序',
+  title: '名稱',
+  fileDate: '修改日期',
+  artist: '歌手',
+  language: '語言',
+  addedAt: '加入時間',
+  duration: '長度',
+  playCount: '播放次數',
+};
+
 export const App: React.FC = () => {
   const [storageMode, setStorageMode] = useState<StorageSourceType>('local');
   const [remoteServerUrl, setRemoteServerUrl] = useState<string>(
@@ -121,13 +136,23 @@ export const App: React.FC = () => {
     localStorage.setItem('musebox_list_density', listDensity);
   }, [listDensity]);
 
+  // v1.20：清單上方「排序與顯示」工具列可收縮，預設收起以保持版面整潔（記住使用者上次的選擇）
+  const [isSortToolbarOpen, setIsSortToolbarOpen] = useState<boolean>(
+    () => localStorage.getItem('musebox_sort_toolbar_open') === '1'
+  );
+
+  useEffect(() => {
+    localStorage.setItem('musebox_sort_toolbar_open', isSortToolbarOpen ? '1' : '0');
+  }, [isSortToolbarOpen]);
+
   const [tracks, setTracks] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const [activeTab, setActiveTab] = useState<NavigationTab>({ kind: 'all' });
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortField, setSortField] = useState<SortField>('addedAt');
+  // v1.20：預設排序改為「檔案修改日期、遞減」（最新的歌在最上面）
+  const [sortField, setSortField] = useState<SortField>('fileDate');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
 
   // Samsung Music 風格批次多選狀態
@@ -542,8 +567,8 @@ export const App: React.FC = () => {
         setSortField('playCount');
         setSortOrder('desc');
       } else if (sortField === 'custom') {
-        setSortField('title');
-        setSortOrder('asc');
+        setSortField('fileDate');
+        setSortOrder('desc');
       }
     },
     [sortField]
@@ -1698,8 +1723,25 @@ export const App: React.FC = () => {
           )}
 
           {!isShowingCategoryCards && baseViewTracks.length > 0 && (
-            <div className="sort-toolbar">
-              <div className="sort-controls">
+            <div className={`sort-toolbar ${isSortToolbarOpen ? 'is-open' : 'is-collapsed'}`}>
+              <button
+                type="button"
+                className="sort-toolbar-toggle"
+                onClick={() => setIsSortToolbarOpen((prev) => !prev)}
+                aria-expanded={isSortToolbarOpen}
+                aria-controls="sort-controls-panel"
+                title={isSortToolbarOpen ? '收起排序與顯示選項' : '展開排序與顯示選項'}
+              >
+                <SlidersHorizontal size={15} />
+                <span className="sort-toolbar-toggle-label">排序與顯示</span>
+                <span className="sort-toolbar-summary">
+                  {SORT_FIELD_SHORT_LABELS[sortField]}・{sortOrder === 'asc' ? '正序' : '倒序'}
+                  {isSelectionMode ? '・多選中' : ''}
+                </span>
+                <ChevronDown size={16} className="sort-toolbar-chevron" />
+              </button>
+              {isSortToolbarOpen && (
+              <div className="sort-controls" id="sort-controls-panel">
                 <label htmlFor="sort-select" className="sort-label">
                   排序：
                 </label>
@@ -1769,6 +1811,7 @@ export const App: React.FC = () => {
                   ))}
                 </div>
               </div>
+              )}
 
               {dateSyncProgress ? (
                 <span className="sync-date-pill">

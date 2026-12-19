@@ -465,6 +465,52 @@ select {
   cursor: pointer;
 }
 
+/* v1.20：可收縮的「排序與顯示」工具列 */
+.sort-toolbar-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1 1 100%;
+  min-inline-size: 0;
+  padding: 0.2rem 0.1rem;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: start;
+}
+
+.sort-toolbar-toggle-label {
+  flex-shrink: 0;
+}
+
+.sort-toolbar-summary {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.sort-toolbar-chevron {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  transition: transform 0.2s ease;
+}
+
+.sort-toolbar.is-open .sort-toolbar-chevron {
+  transform: rotate(180deg);
+}
+
+.sort-toolbar.is-collapsed {
+  padding-block: 0.4rem;
+}
+
 /* ===================== 歌曲列表與 Container Query 自適應欄位 ===================== */
 .track-list-container {
   display: flex;
@@ -487,6 +533,12 @@ select {
 .track-list-container.is-reorder-mode .track-list-header,
 .track-list-container.is-reorder-mode .track-row {
   grid-template-columns: 68px minmax(0, 1fr) 104px 228px;
+}
+
+/* v1.20：一般瀏覽不顯示左側序號欄，讓曲名更寬 */
+.track-list-container.no-leading .track-list-header,
+.track-list-container.no-leading .track-row {
+  grid-template-columns: minmax(0, 1fr) 104px 168px;
 }
 
 .track-list-header {
@@ -774,6 +826,10 @@ select {
     grid-template-columns: auto minmax(0, 1fr) auto;
     padding: 0 0.25rem;
     gap: 0.45rem;
+  }
+
+  .track-list-container.no-leading .track-row {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .track-list-container.density-compact .track-main-text {

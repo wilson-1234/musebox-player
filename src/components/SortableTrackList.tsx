@@ -28,8 +28,6 @@ import {
   ListPlus,
   MicVocal,
   MoreVertical,
-  Pause,
-  Play,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -129,7 +127,8 @@ const SortableTrackRow: React.FC<RowProps> = ({
       className={`track-row ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''} ${isDragging ? 'is-dragging' : ''}`}
       onDoubleClick={isSelectionMode ? onToggleSelect : onPlay}
     >
-      {/* 左側：多選方框 或 拖曳手把／序號 */}
+      {/* 左側：多選方框 或 拖曳手把（一般瀏覽時不顯示此欄） */}
+      {(isSelectionMode || allowCustomReorder) && (
       <div className="track-col-leading">
         {isSelectionMode ? (
           <button
@@ -155,26 +154,11 @@ const SortableTrackRow: React.FC<RowProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              className="track-index-play"
-              onClick={onPlay}
-              aria-label={isActive && isPlaying ? `暫停 ${track.title}` : `播放 ${track.title}`}
-            >
-              {isActive && isPlaying ? (
-                <Pause size={15} className="accent-icon" />
-              ) : isActive ? (
-                <Play size={15} className="accent-icon" />
-              ) : (
-                <>
-                  <span className="row-num">{index + 1}</span>
-                  <Play size={15} className="row-hover-play" />
-                </>
-              )}
-            </button>
+            {/* v1.20：移除左側序號（佔版面且用不到），點曲名或封面即可播放 */}
           </>
         )}
       </div>
+      )}
 
       {/* 主資訊：封面 + 曲名 + 創作者 + 語言標籤 */}
       <div className="track-col-main" onClick={isSelectionMode ? onToggleSelect : onPlay}>
@@ -460,10 +444,10 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
 
   return (
     <div
-      className={`track-list-container density-${density} ${effectiveReorder ? 'is-reorder-mode' : ''}`}
+      className={`track-list-container density-${density} ${effectiveReorder ? 'is-reorder-mode' : ''} ${!effectiveReorder && !isSelectionMode ? 'no-leading' : ''}`}
     >
       <div className="track-list-header">
-        <div className="track-col-leading">#</div>
+        {(effectiveReorder || isSelectionMode) && <div className="track-col-leading" />}
         <div className="track-col-main">歌曲名稱 / 創作者 / 語言</div>
         <div className="track-col-date">檔案日期</div>
         <div className="track-col-actions">操作</div>

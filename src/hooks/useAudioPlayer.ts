@@ -99,6 +99,8 @@ export function useAudioPlayer({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const consecutiveErrorRef = useRef(0);
+  // v1.20：播到一半出錯時，同一首先原地重試（最多 2 次）再決定是否跳下一首
+  const midPlayRecoveryRef = useRef<{ trackId: string | null; count: number }>({ trackId: null, count: 0 });
   const eqEngineRef = useRef<AudioEqualizerEngine | null>(null);
   const coverCheckedIdsRef = useRef<Set<string>>(new Set());
   const pendingSeekSecRef = useRef<number | null>(null);
@@ -301,6 +303,7 @@ export function useAudioPlayer({
       }
       activeObjectUrlRef.current = url;
       waitingAutoplayGestureRef.current = false;
+      midPlayRecoveryRef.current = { trackId, count: 0 };
 
       setCurrentTrackId(trackId);
       setCurrentTime(startTime);
@@ -713,6 +716,34 @@ export function useAudioPlayer({
     const handleEnded = () => playNext(true);
     const handleError = () => {
       if (!audio.src) return;
+      const code = audio.error?.code;
+      const pos = audio.currentTime;
+      const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+      console.warn('[Echo] audio error', code, audio.error?.message, 'at', pos.toFixed(1), '/', dur.toFixed(1));
+      // 播到一半（非一開始就打不開）的讀取或解碼錯誤：重新載入同一個來源並從出錯位置接著播
+      const recovery = midPlayRecoveryRef.current;
+      if (
+        currentTrackId &&
+        recovery.trackId === currentTrackId &&
+        recovery.count < 2 &&
+        pos > 1 &&
+        (dur <= 0 || pos < dur - 5) &&
+        code !== 4 /* MEDIA_ERR_SRC_NOT_SUPPORTED */
+      ) {
+        recovery.count += 1;
+        const src = audio.src;
+        // 解碼錯誤多半是某一小段資料壞掉，往後跳 1 秒越過它；讀取中斷則從原位置續播
+        pendingSeekSecRef.current = pos + (code === 3 ? 1 : 0);
+        audio.src = src;
+        audio.load();
+        void audio.play().catch(() => undefined);
+        return;
+      }
+      if (dur > 0 && pos >= dur - 3) {
+        // 只差最後幾秒就結束：當作播完，直接下一首，不顯示損毀提示
+        playNext(true);
+        return;
+      }
       consecutiveErrorRef.current += 1;
       onPlaybackError?.(currentTrack ?? undefined);
       if (consecutiveErrorRef.current <= 5) {
