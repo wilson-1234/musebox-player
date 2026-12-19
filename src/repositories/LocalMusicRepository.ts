@@ -34,6 +34,8 @@ interface MuseBoxDB extends DBSchema {
     value: {
       id: string;
       handle: FileSystemFileHandle;
+      /** 相對於 primary_music_dir 的路徑（v1.16 起保存，供 Android 以資料夾權限一次解鎖全部曲目） */
+      relativePath?: string;
     };
   };
   dirHandles: {
@@ -176,9 +178,13 @@ export class LocalMusicRepository implements IMusicRepository {
       const chunk = sortedEntries.slice(start, start + CHUNK_SIZE);
 
       // 先於交易外檢查少數發生指紋碰撞的檔案是否為「0-byte 損毀原檔 vs 正常 (1) 複本檔」
-      const toInsert: { track: Track; handle: FileSystemFileHandle }[] = [];
-      const toRebindHandle: { id: string; handle: FileSystemFileHandle; updatedTrack?: Track }[] =
-        [];
+      const toInsert: { track: Track; handle: FileSystemFileHandle; relativePath: string }[] = [];
+      const toRebindHandle: {
+        id: string;
+        handle: FileSystemFileHandle;
+        relativePath: string;
+        updatedTrack?: Track;
+      }[] = [];
 
       for (const item of chunk) {
         const candidateId = buildHandleTrackId(item.relativePath);
@@ -208,6 +214,7 @@ export class LocalMusicRepository implements IMusicRepository {
                     toRebindHandle.push({
                       id: dup.id,
                       handle: item.handle,
+                      relativePath: item.relativePath,
                       updatedTrack: healed,
                     });
                   }
@@ -222,7 +229,11 @@ export class LocalMusicRepository implements IMusicRepository {
             // 若是同檔名跨管道／搬移資料夾重綁定，更新該曲目的有效控制代碼；若是多餘的 (1) 複本則直接略過！
             if (dup.fileName.toLowerCase() === item.name.toLowerCase()) {
               acceptedHandles.set(dup.id, item.handle);
-              toRebindHandle.push({ id: dup.id, handle: item.handle });
+              toRebindHandle.push({
+                id: dup.id,
+                handle: item.handle,
+                relativePath: item.relativePath,
+              });
             }
           }
           skipped++;
@@ -238,7 +249,7 @@ export class LocalMusicRepository implements IMusicRepository {
           });
           this.registerTrackInDedupeMap(dedupeMap, track);
           acceptedHandles.set(track.id, item.handle);
-          toInsert.push({ track, handle: item.handle });
+          toInsert.push({ track, handle: item.handle, relativePath: item.relativePath });
           added.push(track);
         }
       }
@@ -251,10 +262,18 @@ export class LocalMusicRepository implements IMusicRepository {
 
           for (const ins of toInsert) {
             void trackStore.put(ins.track);
-            void handleStore.put({ id: ins.track.id, handle: ins.handle });
+            void handleStore.put({
+              id: ins.track.id,
+              handle: ins.handle,
+              relativePath: ins.relativePath,
+            });
           }
           for (const reb of toRebindHandle) {
-            void handleStore.put({ id: reb.id, handle: reb.handle });
+            void handleStore.put({
+              id: reb.id,
+              handle: reb.handle,
+              relativePath: reb.relativePath,
+            });
             if (reb.updatedTrack) {
               void trackStore.put(reb.updatedTrack);
             }
@@ -766,6 +785,91 @@ export class LocalMusicRepository implements IMusicRepository {
     return URL.createObjectURL(blobOrFile);
   }
 
+  /** 本次開啟期間根資料夾是否已授權（Android 關閉分頁後權限會清空，故僅存在記憶體） */
+  private rootDirGranted = false;
+
+  /**
+   * 【v1.16 一次授權】Android Chrome 不會把資料夾權限套用到個別保存的檔案控制代碼，
+   * 因此先只對 primary_music_dir 申請「一次」權限，再沿相對路徑從資料夾取得檔案，
+   * 避免每首歌都跳出授權視窗。沒有根資料夾時才退回單檔授權。
+   */
+  private async getFileWithSingleGrant(
+    trackId: string,
+    record: { handle: FileSystemFileHandle; relativePath?: string }
+  ): Promise<File | null> {
+    type PermHandle = FileSystemHandle & {
+      queryPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
+      requestPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
+    };
+    const h = record.handle as FileSystemFileHandle & PermHandle;
+
+    // 不支援權限 API（舊瀏覽器）→ 直接讀取
+    if (typeof h.queryPermission !== 'function') {
+      return await h.getFile();
+    }
+
+    // 1) 檔案本身已有權限（電腦版永久授權常見）→ 直接讀取
+    if ((await h.queryPermission({ mode: 'read' })) === 'granted') {
+      return await h.getFile();
+    }
+
+    // 2) 以根資料夾權限一次解鎖
+    const db = await this.getDb();
+    const rootRecord = await db.get('dirHandles', 'primary_music_dir');
+    const root = rootRecord?.handle as (FileSystemDirectoryHandle & PermHandle) | undefined;
+    if (root) {
+      if (!this.rootDirGranted) {
+        let perm: PermissionState =
+          typeof root.queryPermission === 'function'
+            ? await root.queryPermission({ mode: 'read' })
+            : 'granted';
+        if (perm !== 'granted' && typeof root.requestPermission === 'function') {
+          perm = await root.requestPermission({ mode: 'read' });
+        }
+        this.rootDirGranted = perm === 'granted';
+      }
+      if (this.rootDirGranted) {
+        // 有些瀏覽器授權資料夾後子檔案會一併生效
+        if ((await h.queryPermission({ mode: 'read' })) === 'granted') {
+          return await h.getFile();
+        }
+        const relPath =
+          record.relativePath ||
+          (trackId.startsWith('handle_') ? trackId.slice('handle_'.length) : '');
+        const viaRoot = relPath ? await this.resolveFileFromRoot(root, relPath) : null;
+        if (viaRoot) return viaRoot;
+      }
+      // 根資料夾被拒絕或找不到檔案時，不再逐首跳窗，交由上層顯示錯誤／略過
+      return null;
+    }
+
+    // 3) 沒有根資料夾（以「選擇檔案」匯入）→ 只能單檔授權
+    if (typeof h.requestPermission === 'function') {
+      const perm = await h.requestPermission({ mode: 'read' });
+      if (perm === 'granted') return await h.getFile();
+    }
+    return null;
+  }
+
+  private async resolveFileFromRoot(
+    root: FileSystemDirectoryHandle,
+    relativePath: string
+  ): Promise<File | null> {
+    try {
+      const parts = relativePath.split('/').filter(Boolean);
+      const fileName = parts.pop();
+      if (!fileName) return null;
+      let dir = root;
+      for (const part of parts) {
+        dir = await dir.getDirectoryHandle(part);
+      }
+      const fh = await dir.getFileHandle(fileName);
+      return await fh.getFile();
+    } catch {
+      return null;
+    }
+  }
+
   async getTrackAudioUrl(trackId: string): Promise<string | null> {
     const sessionLoader = this.sessionBlobLoaders.get(trackId);
     if (sessionLoader) {
@@ -782,35 +886,8 @@ export class LocalMusicRepository implements IMusicRepository {
     const handleRecord = await db.get('audioHandles', trackId);
     if (handleRecord?.handle) {
       try {
-        const h = handleRecord.handle as FileSystemFileHandle & {
-          queryPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
-          requestPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
-        };
-
-        if (typeof h.queryPermission === 'function') {
-          let perm = await h.queryPermission({ mode: 'read' });
-          if (perm !== 'granted') {
-            const rootDir = await db.get('dirHandles', 'primary_music_dir');
-            const dirWithPerm = rootDir?.handle as
-              | (FileSystemDirectoryHandle & {
-                  requestPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
-                })
-              | undefined;
-            if (dirWithPerm && typeof dirWithPerm.requestPermission === 'function') {
-              await dirWithPerm.requestPermission({ mode: 'read' }).catch(() => {});
-              perm = await h.queryPermission({ mode: 'read' });
-            }
-            if (perm !== 'granted' && typeof h.requestPermission === 'function') {
-              perm = await h.requestPermission({ mode: 'read' });
-            }
-          }
-          if (perm === 'granted') {
-            const file = await h.getFile();
-            void this.lazyUpdateTrackFromFile(trackId, file);
-            return await this.toStablePlaybackObjectUrl(file);
-          }
-        } else {
-          const file = await handleRecord.handle.getFile();
+        const file = await this.getFileWithSingleGrant(trackId, handleRecord);
+        if (file) {
           void this.lazyUpdateTrackFromFile(trackId, file);
           return await this.toStablePlaybackObjectUrl(file);
         }
