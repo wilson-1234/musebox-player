@@ -1164,7 +1164,7 @@ export const App: React.FC = () => {
           </div>
           <div>
             <div className="brand-name">
-              MuseBox <span className="version-tag">{APP_VERSION}</span>
+              余音 Echo <span className="version-tag">{APP_VERSION}</span>
             </div>
             <div className="brand-tag">
               {storageMode === 'remote' ? '方案 A・雲端主機串流' : '個人專屬離線音樂播放器'}
@@ -1373,7 +1373,7 @@ export const App: React.FC = () => {
               className="icon-btn mobile-only"
               onClick={() => setSettingsOpen(true)}
               aria-label="主題與系統設定"
-              title={`MuseBox ${APP_VERSION}`}
+              title={`余音 Echo ${APP_VERSION}`}
             >
               <Settings size={19} />
             </button>
@@ -1729,7 +1729,7 @@ export const App: React.FC = () => {
               <div className="empty-icon-circle">
                 <Music2 size={36} />
               </div>
-              <h2>歡迎使用 MuseBox 個人音樂播放器 ({APP_VERSION})</h2>
+              <h2>歡迎使用 余音 Echo 個人音樂播放器 ({APP_VERSION})</h2>
               <p>
                 支援零拷貝秒速綁定上千首音樂資料夾、10 段圖形等化器、同步動態歌詞、睡眠定時、倍速與 A-B 區間循環！
               </p>

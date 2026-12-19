@@ -1,6 +1,6 @@
-# MuseBox v1.16 — 個人專屬跨平台音樂播放器 (Windows & Android)
+# 余音 Echo v1.16 — 個人專屬跨平台音樂播放器 (Windows & Android)
 
-### 🌐 [👉 點此開啟線上版 MuseBox v1.16 音樂播放器（電腦／Android 手機離線安裝入口）](https://wilson-1234.github.io/musebox-player/)
+### 🌐 [👉 點此開啟線上版 余音 Echo v1.16 音樂播放器（電腦／Android 手機離線安裝入口）](https://wilson-1234.github.io/musebox-player/)
 
 融合 **Samsung Music**、**Windows 11 Media Player** 與主流開源音樂播放器（Feishin / Navidrome / Harmonoid）設計精華打造的個人專屬跨平台播放器，原生支援 **Windows 電腦**與 **Android 手機**離線使用，並同時內建 **方案 B（純本機零拷貝直讀）** 與 **方案 A（Python FastAPI 個人主機跨裝置串流同步）** 雙模式即時切換。
 

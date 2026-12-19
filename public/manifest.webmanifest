@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "MuseBox 個人專屬音樂播放器",
-  "short_name": "MuseBox",
+  "name": "余音 Echo",
+  "short_name": "余音",
   "description": "支援 Windows 與 Android 的本機與跨平台個人音樂播放器",
   "start_url": "./",
   "scope": "./",

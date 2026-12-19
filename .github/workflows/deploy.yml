@@ -1,4 +1,4 @@
-name: Deploy MuseBox to GitHub Pages
+name: Deploy 余音 Echo to GitHub Pages
 
 on:
   push:
