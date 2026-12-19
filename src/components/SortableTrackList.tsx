@@ -26,6 +26,7 @@ import {
   Heart,
   ListEnd,
   ListPlus,
+  MicVocal,
   MoreVertical,
   Pause,
   Play,
@@ -183,6 +184,13 @@ const SortableTrackRow: React.FC<RowProps> = ({
             <span className="track-name" title={track.title}>
               {track.title}
             </span>
+            {/* v1.19：有歌詞的歌曲顯示「詞」標示 */}
+            {track.lyrics?.trim() && (
+              <span className="lyrics-badge" title="有歌詞" aria-label="有歌詞" role="img">
+                <MicVocal size={11} strokeWidth={2.4} aria-hidden="true" />
+                <span className="lyrics-badge-text">詞</span>
+              </span>
+            )}
             <span className={`lang-badge ${LANGUAGE_BADGE_COLORS[track.language]}`}>
               {LANGUAGE_LABELS[track.language]}
             </span>

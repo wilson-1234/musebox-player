@@ -57,6 +57,9 @@ export interface IMusicRepository {
   /** v1.18：曲目沒有歌詞時，自動載入與音檔同名的 .lrc，成功則回傳更新後的曲目 */
   loadSidecarLyrics?(trackId: string): Promise<Track | null>;
 
+  /** v1.19：背景掃描全部曲目的同名 .lrc（不跳授權視窗），回傳新寫入歌詞的曲目數 */
+  scanAllSidecarLyrics?(onProgress?: (processed: number, total: number) => void): Promise<number>;
+
   releaseTrackAudioUrl(url: string): void;
 
   updateTrackMetadata(trackId: string, patch: TrackEditablePatch): Promise<Track | null>;

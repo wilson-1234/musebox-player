@@ -2476,3 +2476,38 @@ dialog::backdrop {
   text-decoration: none;
   color: var(--text-secondary);
 }
+
+/* v1.19：歌曲列表「有歌詞」標示 */
+.lyrics-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0.16rem 0.38rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.lyrics-badge svg {
+  flex-shrink: 0;
+}
+
+.track-list-container.density-compact .lyrics-badge {
+  font-size: 0.62rem;
+  padding: 0.12rem 0.32rem;
+}
+
+@media (max-width: 640px) {
+  /* 手機窄螢幕只留圖示，節省曲名空間 */
+  .lyrics-badge {
+    padding: 0.18rem;
+  }
+  .lyrics-badge-text {
+    display: none;
+  }
+}

@@ -1001,6 +1001,145 @@ export class LocalMusicRepository implements IMusicRepository {
     return updated;
   }
 
+  /** v1.19：避免同時執行多次全庫掃描 */
+  private sidecarScanPromise: Promise<number> | null = null;
+
+  /**
+   * 【v1.19 背景掃描同名 .lrc】一次替全部「還沒有歌詞」的曲目找同名歌詞：
+   * 1) 本次以「選擇資料夾／檔案」匯入時一併選到的 .lrc
+   * 2) 已授權的 primary_music_dir：遞迴列出所有 .lrc 後以相對路徑配對（絕不呼叫 requestPermission，不跳視窗）
+   * 回傳新寫入歌詞的曲目數。
+   */
+  scanAllSidecarLyrics(onProgress?: (processed: number, total: number) => void): Promise<number> {
+    if (!this.sidecarScanPromise) {
+      this.sidecarScanPromise = this.runSidecarScan(onProgress).finally(() => {
+        this.sidecarScanPromise = null;
+      });
+    }
+    return this.sidecarScanPromise;
+  }
+
+  private async runSidecarScan(
+    onProgress?: (processed: number, total: number) => void
+  ): Promise<number> {
+    const db = await this.getDb();
+    const allTracks = await db.getAll('tracks');
+    const pending = allTracks.filter((t) => !t.lyrics?.trim());
+    if (pending.length === 0) return 0;
+
+    // 已授權的根資料夾 → 列出所有 .lrc（鍵：相對路徑去副檔名、小寫）
+    let rootLrc: Map<string, FileSystemFileHandle> | null = null;
+    const root = await this.getRootDirHandle();
+    if (root) {
+      let granted = this.rootDirGranted;
+      if (!granted) {
+        try {
+          granted =
+            typeof root.queryPermission !== 'function' ||
+            (await root.queryPermission({ mode: 'read' })) === 'granted';
+        } catch {
+          granted = false;
+        }
+        if (granted) this.rootDirGranted = true;
+      }
+      if (granted) {
+        rootLrc = new Map();
+        await this.collectLrcHandles(root, '', 0, rootLrc);
+      }
+    }
+
+    const handleRecords = rootLrc ? await db.getAll('audioHandles') : [];
+    const relPathById = new Map<string, string>();
+    for (const rec of handleRecords) {
+      if (rec.relativePath) relPathById.set(rec.id, rec.relativePath);
+    }
+
+    const updates: Track[] = [];
+    let processed = 0;
+    let saved = 0;
+    for (const track of pending) {
+      processed += 1;
+      let text: string | null = null;
+      const sessionLrc = this.sessionLrcFiles.get(track.id);
+      if (sessionLrc) {
+        text = await withTimeout(sessionLrc.text(), 3000, null);
+      }
+      if (!text && rootLrc && rootLrc.size > 0) {
+        const relPath =
+          relPathById.get(track.id) ||
+          (track.id.startsWith('handle_') ? track.id.slice('handle_'.length) : '');
+        const lrcHandle = relPath
+          ? rootLrc.get(relPath.replace(/\.[^./]+$/, '').toLowerCase())
+          : undefined;
+        if (lrcHandle) {
+          try {
+            const file = await lrcHandle.getFile();
+            text = await withTimeout(file.text(), 3000, null);
+          } catch {
+            text = null;
+          }
+        }
+      }
+      const cleaned = text?.replace(/^\uFEFF/, '').trim();
+      if (cleaned) {
+        updates.push({ ...track, lyrics: cleaned });
+        this.sessionLrcFiles.delete(track.id);
+        this.sidecarLyricsMisses.delete(track.id);
+      } else if (rootLrc) {
+        // 已完整查過（根資料夾已授權）才記為找不到；尚未授權者留待授權後再試
+        this.sidecarLyricsMisses.add(track.id);
+      }
+
+      if (updates.length >= 50) {
+        saved += await this.saveLyricsBatch(db, updates.splice(0));
+      }
+      if (processed % 100 === 0) {
+        onProgress?.(processed, pending.length);
+        await new Promise((r) => window.setTimeout(r, 0));
+      }
+    }
+    if (updates.length) saved += await this.saveLyricsBatch(db, updates);
+    onProgress?.(pending.length, pending.length);
+    return saved;
+  }
+
+  /** 以單一交易批次寫入歌詞，回傳成功筆數 */
+  private async saveLyricsBatch(db: IDBPDatabase<MuseBoxDB>, batch: Track[]): Promise<number> {
+    try {
+      const tx = db.transaction('tracks', 'readwrite');
+      await Promise.all([...batch.map((t) => tx.store.put(t)), tx.done]);
+      return batch.length;
+    } catch {
+      // 寫入失敗就略過這批，下次掃描再試
+      return 0;
+    }
+  }
+
+  private async collectLrcHandles(
+    dir: FileSystemDirectoryHandle,
+    prefix: string,
+    depth: number,
+    out: Map<string, FileSystemFileHandle>
+  ): Promise<void> {
+    if (depth > 8) return;
+    try {
+      const iterable = dir as FileSystemDirectoryHandle & {
+        values(): AsyncIterable<FileSystemHandle>;
+      };
+      for await (const entry of iterable.values()) {
+        if (entry.name.startsWith('.')) continue;
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.kind === 'directory') {
+          await this.collectLrcHandles(entry as FileSystemDirectoryHandle, rel, depth + 1, out);
+        } else if (/\.lrc$/i.test(entry.name)) {
+          out.set(rel.replace(/\.[^./]+$/, '').toLowerCase(), entry as FileSystemFileHandle);
+        }
+      }
+    } catch {
+      // 無法列出的子資料夾略過
+    }
+  }
+
   async getTrackAudioUrl(trackId: string): Promise<string | null> {
     const sessionLoader = this.sessionBlobLoaders.get(trackId);
     if (sessionLoader) {

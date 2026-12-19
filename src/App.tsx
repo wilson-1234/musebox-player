@@ -207,6 +207,25 @@ export const App: React.FC = () => {
     setIsLoading(false);
   }, [repository]);
 
+  // v1.19：背景掃描同名 .lrc，讓歌曲列表能直接標示「有歌詞」（不跳授權視窗、不阻塞介面）
+  const runSidecarLyricsScan = useCallback(
+    async (toastDelayMs = 0) => {
+      if (repository.mode !== 'local' || !repository.scanAllSidecarLyrics) return;
+      try {
+        const count = await repository.scanAllSidecarLyrics();
+        if (count <= 0) return;
+        const loaded = await repository.getAllTracks();
+        setTracks(loaded);
+        const msg = `🎤 已自動載入 ${count} 首歌的同名歌詞`;
+        if (toastDelayMs > 0) window.setTimeout(() => showToast(msg), toastDelayMs);
+        else showToast(msg);
+      } catch {
+        // 背景掃描失敗不影響使用
+      }
+    },
+    [repository, showToast]
+  );
+
   const triggerRealFileDateSync = useCallback(
     async (requestPermission: boolean) => {
       if (!repository.syncRealFileDates) return;
@@ -239,11 +258,12 @@ export const App: React.FC = () => {
           const state = await repository.getRootPermissionState();
           setNeedsRootPermission(state === 'prompt');
         }
+        void runSidecarLyricsScan();
       } else {
         setNeedsRootPermission(false);
       }
     })();
-  }, [reloadData, repository, triggerRealFileDateSync]);
+  }, [reloadData, repository, runSidecarLyricsScan, triggerRealFileDateSync]);
 
   // v1.14：若網頁直接由方案 A FastAPI 主機託管開啟（例如手機直連 http://IP:8000），自動切換為方案 A 串流模式
   useEffect(() => {
@@ -420,6 +440,7 @@ export const App: React.FC = () => {
       }
       setNeedsRootPermission(false);
       setNeedsDateSyncPermission(false);
+      void runSidecarLyricsScan(5000);
       if (restoreWaitingPermissionRef.current && player.currentTrackId && !player.isPlaying) {
         restoreWaitingPermissionRef.current = false;
         showToast('✅ 已恢復音樂庫存取，繼續播放上次的歌曲');
@@ -430,7 +451,7 @@ export const App: React.FC = () => {
     } finally {
       setIsRestoringAccess(false);
     }
-  }, [isRestoringAccess, player, repository, showToast]);
+  }, [isRestoringAccess, player, repository, runSidecarLyricsScan, showToast]);
 
   // 隨專輯封面動態取色 (v1.12)：有內嵌封面時即時萃取真實封面主色，無封面時自動呼應漸層封面主色
   useEffect(() => {
@@ -629,11 +650,12 @@ export const App: React.FC = () => {
             failed: totalFailed,
           });
         }
+        void runSidecarLyricsScan(5000);
       } finally {
         setImportProgress(null);
       }
     },
-    [announceImportSummary, reloadData, repository, showToast]
+    [announceImportSummary, reloadData, repository, runSidecarLyricsScan, showToast]
   );
 
   const handlePickNativeDirectory = useCallback(async () => {
@@ -682,6 +704,7 @@ export const App: React.FC = () => {
       await reloadData();
       announceImportSummary(res);
       void triggerRealFileDateSync(false);
+      void runSidecarLyricsScan(5000);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
@@ -692,7 +715,7 @@ export const App: React.FC = () => {
     } finally {
       setImportProgress(null);
     }
-  }, [announceImportSummary, reloadData, repository, showToast, triggerRealFileDateSync]);
+  }, [announceImportSummary, reloadData, repository, runSidecarLyricsScan, showToast, triggerRealFileDateSync]);
 
   const handlePickNativeFiles = useCallback(async () => {
     if (!supportsNativeFilePicker() || !repository.importFastHandles) return;
