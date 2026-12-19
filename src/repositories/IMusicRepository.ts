@@ -81,4 +81,10 @@ export interface IMusicRepository {
     onBatchUpdated?: (updatedTracks: Track[]) => void,
     requestPermissionIfNeeded?: boolean
   ): Promise<{ syncedCount: number; needsPermission: boolean }>;
+
+  /** 查詢已保存音樂資料夾的讀取權限狀態（'none' 表示未保存資料夾或瀏覽器不支援） */
+  getRootPermissionState?(): Promise<'none' | 'granted' | 'prompt'>;
+
+  /** 須在使用者點擊內呼叫：申請音樂資料夾讀取權限，成功回傳 true */
+  ensureRootPermission?(): Promise<boolean>;
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowDownAZ,
@@ -159,6 +159,11 @@ export const App: React.FC = () => {
     total: number;
   } | null>(null);
   const [needsDateSyncPermission, setNeedsDateSyncPermission] = useState(false);
+  /** v1.16：Android 滑掉 App 後資料夾權限被清空時顯示「一鍵恢復音樂庫存取」橫幅 */
+  const [needsRootPermission, setNeedsRootPermission] = useState(false);
+  const [isRestoringAccess, setIsRestoringAccess] = useState(false);
+  /** 重啟還原時因權限不足而暫停在播放列上的曲目，授權後自動續播 */
+  const restoreWaitingPermissionRef = useRef(false);
 
   const [installPromptEvent, setInstallPromptEvent] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -230,6 +235,12 @@ export const App: React.FC = () => {
       await reloadData(repository);
       if (repository.mode === 'local') {
         void triggerRealFileDateSync(false);
+        if (repository.getRootPermissionState) {
+          const state = await repository.getRootPermissionState();
+          setNeedsRootPermission(state === 'prompt');
+        }
+      } else {
+        setNeedsRootPermission(false);
       }
     })();
   }, [reloadData, repository, triggerRealFileDateSync]);
@@ -379,6 +390,7 @@ export const App: React.FC = () => {
       } else if (status === 'waiting_gesture') {
         showToast(`⏯️ 已恢復上次播放：《${track.title}》${posLabel}，點擊任意處即可繼續`);
       } else {
+        restoreWaitingPermissionRef.current = true;
         showToast(`⏯️ 已恢復上次曲目：《${track.title}》${posLabel}，按播放鍵即可繼續`);
       }
     },
@@ -396,6 +408,29 @@ export const App: React.FC = () => {
     onSleepTimerTriggered: handleSleepTimerTriggered,
     onPlaybackRestored: handlePlaybackRestored,
   });
+
+  const handleRestoreLibraryAccess = useCallback(async () => {
+    if (!repository.ensureRootPermission || isRestoringAccess) return;
+    setIsRestoringAccess(true);
+    try {
+      const granted = await repository.ensureRootPermission();
+      if (!granted) {
+        showToast('⚠️ 尚未取得音樂資料夾權限，請再點一次並選擇「允許」');
+        return;
+      }
+      setNeedsRootPermission(false);
+      setNeedsDateSyncPermission(false);
+      if (restoreWaitingPermissionRef.current && player.currentTrackId && !player.isPlaying) {
+        restoreWaitingPermissionRef.current = false;
+        showToast('✅ 已恢復音樂庫存取，繼續播放上次的歌曲');
+        await player.togglePlayPause();
+      } else {
+        showToast('✅ 已恢復音樂庫存取，全部歌曲可直接播放');
+      }
+    } finally {
+      setIsRestoringAccess(false);
+    }
+  }, [isRestoringAccess, player, repository, showToast]);
 
   // 隨專輯封面動態取色 (v1.12)：有內嵌封面時即時萃取真實封面主色，無封面時自動呼應漸層封面主色
   useEffect(() => {
@@ -1434,6 +1469,21 @@ export const App: React.FC = () => {
             新歌單
           </button>
         </div>
+
+        {needsRootPermission && repository.mode === 'local' && (
+          <div className="import-banner access-restore-banner" role="status">
+            <span>重新開啟 App 後需要再次允許讀取音樂資料夾</span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm-mobile"
+              onClick={() => void handleRestoreLibraryAccess()}
+              disabled={isRestoringAccess}
+            >
+              <FolderOpen size={15} />
+              點一下恢復音樂庫存取
+            </button>
+          </div>
+        )}
 
         {importProgress && (
           <div className="import-banner" role="status">

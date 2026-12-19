@@ -788,6 +788,52 @@ export class LocalMusicRepository implements IMusicRepository {
   /** 本次開啟期間根資料夾是否已授權（Android 關閉分頁後權限會清空，故僅存在記憶體） */
   private rootDirGranted = false;
 
+  private async getRootDirHandle() {
+    const db = await this.getDb();
+    const rootRecord = await db.get('dirHandles', 'primary_music_dir');
+    return rootRecord?.handle as
+      | (FileSystemDirectoryHandle & {
+          queryPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
+          requestPermission?: (desc: { mode: 'read' }) => Promise<PermissionState>;
+        })
+      | undefined;
+  }
+
+  /** 【v1.16】Android 滑掉 App 後資料夾權限會被清空：啟動時查詢，供介面顯示「一鍵恢復」橫幅 */
+  async getRootPermissionState(): Promise<'none' | 'granted' | 'prompt'> {
+    try {
+      const root = await this.getRootDirHandle();
+      if (!root || typeof root.queryPermission !== 'function') return 'none';
+      const perm = await root.queryPermission({ mode: 'read' });
+      if (perm === 'granted') {
+        this.rootDirGranted = true;
+        return 'granted';
+      }
+      return 'prompt';
+    } catch {
+      return 'none';
+    }
+  }
+
+  /** 【v1.16】須由使用者點擊觸發：對根資料夾申請一次讀取權限，之後全部曲目都可直接播放 */
+  async ensureRootPermission(): Promise<boolean> {
+    try {
+      const root = await this.getRootDirHandle();
+      if (!root) return false;
+      let perm: PermissionState =
+        typeof root.queryPermission === 'function'
+          ? await root.queryPermission({ mode: 'read' })
+          : 'granted';
+      if (perm !== 'granted' && typeof root.requestPermission === 'function') {
+        perm = await root.requestPermission({ mode: 'read' });
+      }
+      this.rootDirGranted = perm === 'granted';
+      return this.rootDirGranted;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * 【v1.16 一次授權】Android Chrome 不會把資料夾權限套用到個別保存的檔案控制代碼，
    * 因此先只對 primary_music_dir 申請「一次」權限，再沿相對路徑從資料夾取得檔案，
