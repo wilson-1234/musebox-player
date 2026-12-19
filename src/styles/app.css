@@ -2881,3 +2881,196 @@ dialog::backdrop {
     display: none;
   }
 }
+
+/* ===================== v1.23 語言補充色與風格標籤 ===================== */
+.badge-nan {
+  background: rgba(234, 88, 12, 0.14);
+  color: #c2410c;
+}
+.badge-yue {
+  background: rgba(219, 39, 119, 0.13);
+  color: #be185d;
+}
+.badge-unknown {
+  background: rgba(148, 163, 184, 0.16);
+  color: #64748b;
+  border: 1px dashed rgba(100, 116, 139, 0.35);
+}
+
+.genre-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.67rem;
+  font-weight: 600;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  background: rgba(100, 116, 139, 0.1);
+  color: #475569;
+  border: 1px solid transparent;
+}
+.genre-badge--lg {
+  font-size: 0.85rem;
+  padding: 0.3rem 0.75rem;
+}
+.genre-badge.is-uncertain {
+  border-style: dashed;
+  border-color: rgba(100, 116, 139, 0.45);
+  opacity: 0.85;
+}
+.genre-badge-emoji {
+  font-size: 0.85em;
+  line-height: 1;
+}
+
+/* 各風格配色（淺色系，配合四種主題都清楚） */
+.genre-pop { background: rgba(79, 70, 229, 0.12); color: #4338ca; }
+.genre-ballad { background: rgba(236, 72, 153, 0.12); color: #be185d; }
+.genre-gufeng { background: rgba(185, 28, 28, 0.11); color: #991b1b; }
+.genre-dj { background: rgba(147, 51, 234, 0.13); color: #7e22ce; }
+.genre-edm { background: rgba(8, 145, 178, 0.13); color: #0e7490; }
+.genre-phonk { background: rgba(30, 41, 59, 0.12); color: #1e293b; }
+.genre-slowed { background: rgba(13, 148, 136, 0.12); color: #0f766e; }
+.genre-rock { background: rgba(220, 38, 38, 0.12); color: #b91c1c; }
+.genre-rap { background: rgba(202, 138, 4, 0.15); color: #a16207; }
+.genre-folk { background: rgba(101, 163, 13, 0.14); color: #4d7c0f; }
+.genre-oldies { background: rgba(180, 83, 9, 0.13); color: #92400e; }
+.genre-pure { background: rgba(14, 165, 233, 0.12); color: #0369a1; }
+.genre-classical { background: rgba(120, 113, 108, 0.14); color: #57534e; }
+.genre-game { background: rgba(22, 163, 74, 0.13); color: #15803d; }
+.genre-ost { background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
+.genre-meme { background: rgba(250, 204, 21, 0.22); color: #854d0e; }
+.genre-rec { background: rgba(100, 116, 139, 0.13); color: #475569; }
+.genre-uncertain { background: rgba(148, 163, 184, 0.16); color: #64748b; }
+
+/* 風格卡片：卡片本身維持原有樣式，只讓標籤色彩帶出風格 */
+.category-card--genre .category-sub {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 編輯視窗：風格多選標籤 */
+.form-label-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.genre-source-hint {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.genre-chip-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-block-start: 0.35rem;
+}
+.genre-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-block-size: 32px;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  opacity: 0.55;
+  filter: saturate(0.6);
+  transition: opacity 0.15s ease, filter 0.15s ease, border-color 0.15s ease;
+}
+.genre-chip.is-selected {
+  opacity: 1;
+  filter: none;
+  border-color: currentColor;
+}
+.genre-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 「依語言／依風格」切換 */
+.category-kind-switch {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  margin-block-end: 0.9rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+}
+.category-kind-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-block-size: 36px;
+  padding: 0.35rem 1rem;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.category-kind-switch button.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+@media (max-width: 640px) {
+  /* 手機列表空間有限：只顯示第一個風格，且只留圖示（完整名稱在長按選單與分類頁） */
+  .track-title-wrap .genre-badge + .genre-badge {
+    display: none;
+  }
+  .track-title-wrap .genre-badge {
+    padding: 0.1rem 0.32rem;
+  }
+  .track-title-wrap .genre-badge-text {
+    display: none;
+  }
+  .genre-badge-emoji {
+    font-size: 0.8rem;
+  }
+  /* 風格卡片改為兩欄精簡版 */
+  .category-grid--genre {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+  .category-grid--genre .category-card {
+    padding: 0.75rem;
+  }
+  .category-grid--genre .category-sub {
+    display: none;
+  }
+  .category-grid--genre .category-lang-top {
+    gap: 0.4rem;
+    align-items: flex-start;
+  }
+  .category-grid--genre .genre-badge--lg {
+    min-inline-size: 0;
+    font-size: 0.78rem;
+    padding: 0.25rem 0.55rem;
+    white-space: normal;
+  }
+  .category-grid--genre .category-title {
+    font-size: 0.95rem;
+    margin-block-start: 0.4rem;
+  }
+  .category-kind-switch {
+    display: flex;
+    inline-size: 100%;
+  }
+  .category-kind-switch button {
+    flex: 1;
+    justify-content: center;
+  }
+}

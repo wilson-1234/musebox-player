@@ -1,22 +1,120 @@
-export type SongLanguage = 'zh' | 'ja' | 'ko' | 'en' | 'instrumental' | 'other';
+export type SongLanguage =
+  | 'zh'
+  | 'nan'
+  | 'yue'
+  | 'ja'
+  | 'ko'
+  | 'en'
+  | 'instrumental'
+  | 'other'
+  | 'unknown';
 
 export const LANGUAGE_LABELS: Record<SongLanguage, string> = {
   zh: '華語',
+  nan: '台語',
+  yue: '粵語',
   ja: '日語',
   ko: '韓語',
   en: '英語',
-  instrumental: '純音樂',
+  instrumental: '無人聲',
   other: '其他語言',
+  unknown: '未知',
 };
 
 export const LANGUAGE_BADGE_COLORS: Record<SongLanguage, string> = {
   zh: 'badge-zh',
+  nan: 'badge-nan',
+  yue: 'badge-yue',
   ja: 'badge-ja',
   ko: 'badge-ko',
   en: 'badge-en',
   instrumental: 'badge-inst',
   other: 'badge-other',
+  unknown: 'badge-unknown',
 };
+
+/** 歌曲風格（一首歌可有多個）；由 AI 標籤檔、規則推測或使用者手動設定 */
+export type SongGenre =
+  | 'pop'
+  | 'ballad'
+  | 'gufeng'
+  | 'dj'
+  | 'edm'
+  | 'phonk'
+  | 'slowed'
+  | 'rock'
+  | 'rap'
+  | 'folk'
+  | 'oldies'
+  | 'pure'
+  | 'classical'
+  | 'game'
+  | 'ost'
+  | 'meme'
+  | 'rec';
+
+export const GENRE_LABELS: Record<SongGenre, string> = {
+  pop: '流行',
+  ballad: '抒情',
+  gufeng: '古風',
+  dj: 'DJ／抖音版',
+  edm: '電音',
+  phonk: 'Phonk／巴西放克',
+  slowed: '慢速／降調',
+  rock: '搖滾',
+  rap: '說唱／嘻哈',
+  folk: '民謠',
+  oldies: '經典老歌',
+  pure: '純音樂',
+  classical: '古典',
+  game: '遊戲配樂',
+  ost: '影視／動漫原聲',
+  meme: '迷因／洗腦神曲',
+  rec: '個人錄音',
+};
+
+export const GENRE_EMOJI: Record<SongGenre, string> = {
+  pop: '🎤',
+  ballad: '💗',
+  gufeng: '🏮',
+  dj: '🎧',
+  edm: '⚡',
+  phonk: '🚗',
+  slowed: '🐢',
+  rock: '🎸',
+  rap: '🧢',
+  folk: '🪕',
+  oldies: '📻',
+  pure: '🎹',
+  classical: '🎻',
+  game: '🎮',
+  ost: '🎬',
+  meme: '🤪',
+  rec: '🎙️',
+};
+
+export const GENRE_ORDER: SongGenre[] = [
+  'pop',
+  'ballad',
+  'gufeng',
+  'dj',
+  'edm',
+  'phonk',
+  'slowed',
+  'rock',
+  'rap',
+  'folk',
+  'oldies',
+  'pure',
+  'classical',
+  'game',
+  'ost',
+  'meme',
+  'rec',
+];
+
+/** 標籤來源：ai = 內建 AI 標籤檔、rule = 規則推測、manual = 使用者手動 */
+export type TagSource = 'ai' | 'rule' | 'manual';
 
 export type StorageSourceType = 'local' | 'remote';
 
@@ -43,6 +141,13 @@ export interface Track {
   isFavorite: boolean;
   isArtistManual?: boolean;
   isLanguageManual?: boolean;
+  /** 歌曲風格標籤（可多個） */
+  genres?: SongGenre[];
+  isGenreManual?: boolean;
+  /** 語言／風格標籤來源（顯示用，不一定寫入資料庫） */
+  tagSource?: TagSource;
+  /** AI 也不確定的歌曲（檔名資訊不足），風格僅供參考 */
+  tagUncertain?: boolean;
   sourceType: StorageSourceType;
   /** 預留給方案 A（遠端個人主機串流模式）的串流端點 */
   remoteStreamUrl?: string;
@@ -84,4 +189,5 @@ export type NavigationTab =
   | { kind: 'folders'; selectedFolder?: string }
   | { kind: 'artists'; selectedArtist?: string }
   | { kind: 'languages'; selectedLanguage?: SongLanguage }
+  | { kind: 'genres'; selectedGenre?: SongGenre | 'uncertain' }
   | { kind: 'playlist'; playlistId: string };

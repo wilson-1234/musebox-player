@@ -1,4 +1,5 @@
 import { SongLanguage } from '../types/music';
+import { refineChineseDialect } from './songTags';
 
 const DOWNLOADER_PREFIX_PATTERN =
   /^(?:yt1s\.com|y2mate\.com|ytmp3\.cc|savefrom\.net|loader\.to|snapinsta\.app|ssstik\.io)\s*[-_]\s*/i;
@@ -143,7 +144,7 @@ export function detectSmartLanguage(params: {
 
   // 漢字檢測 (繁體與簡體漢字) -> 歸類為華語
   if (/[\u4E00-\u9FFF\u3400-\u4DBF]/.test(combinedText)) {
-    return 'zh';
+    return refineChineseDialect(lyrics, `${title} ${artist} ${album}`) || 'zh';
   }
 
   // 其他非英語語系字元檢測 (西里爾字母、泰文、阿拉伯文、越南文聲調等)

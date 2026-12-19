@@ -1,8 +1,12 @@
 import React, { useMemo } from 'react';
-import { Folder, Globe, Play, User } from 'lucide-react';
+import { Folder, Globe, HelpCircle, Play, User } from 'lucide-react';
 import {
+  GENRE_EMOJI,
+  GENRE_LABELS,
+  GENRE_ORDER,
   LANGUAGE_BADGE_COLORS,
   LANGUAGE_LABELS,
+  SongGenre,
   SongLanguage,
   Track,
 } from '../types/music';
@@ -106,15 +110,28 @@ interface LanguageGridProps {
   onPlayLanguageAll: (lang: SongLanguage, trackIds: string[]) => void;
 }
 
-const LANGUAGE_ORDER: SongLanguage[] = ['zh', 'ja', 'ko', 'en', 'instrumental', 'other'];
+const LANGUAGE_ORDER: SongLanguage[] = [
+  'zh',
+  'nan',
+  'yue',
+  'en',
+  'ja',
+  'ko',
+  'other',
+  'instrumental',
+  'unknown',
+];
 
 const LANGUAGE_DESCRIPTIONS: Record<SongLanguage, string> = {
-  zh: '漢字語系與華語流行曲目',
-  ja: '平假名／片假名與日系創作者曲目',
-  ko: '諺文字母與 K-Pop 韓語曲目',
-  en: '拉丁字母與歐美英語曲目',
-  instrumental: '純音樂、BGM、鋼琴與伴奏曲目',
-  other: '其他語系或自訂歸類曲目',
+  zh: '國語／普通話演唱的華語歌曲',
+  nan: '台語（閩南語）歌曲',
+  yue: '粵語（廣東話）歌曲',
+  ja: '日語歌曲與日系創作者',
+  ko: '韓語歌曲與 K-Pop',
+  en: '英語歌曲',
+  instrumental: '純音樂、BGM、遊戲配樂等沒有人聲的曲目',
+  other: '越南語、葡萄牙語、西班牙語、俄語等其他語言',
+  unknown: '檔名資訊不足、無法判斷的錄音或影片音訊',
 };
 
 export const LanguageCategoryGrid: React.FC<LanguageGridProps> = ({
@@ -237,6 +254,106 @@ export const FolderCategoryGrid: React.FC<FolderGridProps> = ({
           >
             <Play size={16} className="play-offset" />
           </button>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const GENRE_DESCRIPTIONS: Record<SongGenre, string> = {
+  pop: '華語、歐美、日韓流行歌曲',
+  ballad: '慢板情歌、抒情慢歌',
+  gufeng: '古風、中國風、戲腔與江湖意象',
+  dj: '抖音熱播 DJ 版、越南鼓、卡點舞曲',
+  edm: '電子舞曲、House、NCS 與 Remix',
+  phonk: 'Phonk、Montagem 與巴西放克',
+  slowed: 'Slowed + Reverb、0.8x 降調版',
+  rock: '搖滾、樂團與吉他曲',
+  rap: '說唱、嘻哈、喊麥',
+  folk: '民謠、民歌、山歌',
+  oldies: '經典老歌、懷舊金曲',
+  pure: '鋼琴、輕音樂、BGM 等無人聲曲目',
+  classical: '古典樂、交響曲、進行曲',
+  game: '遊戲背景音樂（貓咪大戰爭、忍者必須死、傳說對決…）',
+  ost: '電影、電視劇與動漫主題曲／插曲',
+  meme: '迷因、洗腦神曲、の小曲',
+  rec: '自己錄的音檔、課堂錄音',
+};
+
+interface GenreGridProps {
+  tracks: Track[];
+  onSelectGenre: (genre: SongGenre | 'uncertain') => void;
+  onPlayGenreAll: (genre: SongGenre | 'uncertain', trackIds: string[]) => void;
+}
+
+/** 依風格分類：一首歌可同時出現在多個風格卡片中 */
+export const GenreCategoryGrid: React.FC<GenreGridProps> = ({
+  tracks,
+  onSelectGenre,
+  onPlayGenreAll,
+}) => {
+  const groups = useMemo(() => {
+    const list: {
+      key: SongGenre | 'uncertain';
+      label: string;
+      emoji: string;
+      desc: string;
+      matched: Track[];
+    }[] = GENRE_ORDER.map((g) => ({
+      key: g,
+      label: GENRE_LABELS[g],
+      emoji: GENRE_EMOJI[g],
+      desc: GENRE_DESCRIPTIONS[g],
+      matched: tracks.filter((t) => t.genres?.includes(g)),
+    }));
+    const uncertain = tracks.filter((t) => t.tagUncertain);
+    list.push({
+      key: 'uncertain',
+      label: '待確認',
+      emoji: '❓',
+      desc: '檔名看不出歌名的歌曲，風格僅供參考，可在「編輯」中修正',
+      matched: uncertain,
+    });
+    return list
+      .filter((g) => g.matched.length > 0)
+      .sort((a, b) =>
+        a.key === 'uncertain' ? 1 : b.key === 'uncertain' ? -1 : b.matched.length - a.matched.length
+      );
+  }, [tracks]);
+
+  return (
+    <div className="category-grid category-grid--genre">
+      {groups.map((group) => (
+        <div
+          key={group.key}
+          className={`category-card category-card--lang category-card--genre genre-${group.key}`}
+          onClick={() => onSelectGenre(group.key)}
+        >
+          <div className="category-lang-top">
+            <span className={`genre-badge genre-badge--lg genre-${group.key}`}>
+              {group.key === 'uncertain' ? <HelpCircle size={14} /> : <span aria-hidden>{group.emoji}</span>}
+              {group.label}
+            </span>
+            <button
+              type="button"
+              className="category-play-btn"
+              aria-label={`播放全部「${group.label}」歌曲`}
+              title={`播放全部「${group.label}」歌曲`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPlayGenreAll(
+                  group.key,
+                  group.matched.map((t) => t.id)
+                );
+              }}
+            >
+              <Play size={16} className="play-offset" />
+            </button>
+          </div>
+          <div className="category-info">
+            <h3 className="category-title">{group.matched.length} 首歌曲</h3>
+            <p className="category-sub">{group.desc}</p>
+          </div>
         </div>
       ))}
     </div>

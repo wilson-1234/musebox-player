@@ -31,7 +31,14 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, ListDensity, Track } from '../types/music';
+import {
+  GENRE_EMOJI,
+  GENRE_LABELS,
+  LANGUAGE_BADGE_COLORS,
+  LANGUAGE_LABELS,
+  ListDensity,
+  Track,
+} from '../types/music';
 import { formatDate } from '../utils/formatters';
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
@@ -178,6 +185,21 @@ const SortableTrackRow: React.FC<RowProps> = ({
             <span className={`lang-badge ${LANGUAGE_BADGE_COLORS[track.language]}`}>
               {LANGUAGE_LABELS[track.language]}
             </span>
+            {/* v1.23：風格標籤（最多顯示 2 個，AI 不確定的加「?」） */}
+            {track.genres?.slice(0, 2).map((g) => (
+              <span
+                key={g}
+                className={`genre-badge genre-${g}${track.tagUncertain ? ' is-uncertain' : ''}`}
+                title={`風格：${track.genres!.map((x) => GENRE_LABELS[x]).join('、')}${
+                  track.tagUncertain ? '（AI 不確定）' : ''
+                }`}
+              >
+                <span className="genre-badge-emoji" aria-hidden="true">
+                  {GENRE_EMOJI[g]}
+                </span>
+                <span className="genre-badge-text">{GENRE_LABELS[g]}</span>
+              </span>
+            ))}
           </div>
           <div className="track-sub-line">
             {/* v1.17：點創作者文字也直接播放（不再跳至創作者頁面） */}
@@ -525,7 +547,11 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
         {menuTrack && (
           <div className="action-sheet-list">
             <p className="action-sheet-sub">
-              {menuTrack.artist} · {LANGUAGE_LABELS[menuTrack.language]} · 檔案日期{' '}
+              {menuTrack.artist} · {LANGUAGE_LABELS[menuTrack.language]}
+              {menuTrack.genres?.length
+                ? ` · ${menuTrack.genres.map((g) => GENRE_LABELS[g]).join('、')}`
+                : ''}{' '}
+              · 檔案日期{' '}
               {menuTrack.fileDateSynced && menuTrack.fileDate > 0
                 ? formatDate(menuTrack.fileDate)
                 : '待同步'}

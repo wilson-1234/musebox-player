@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import {
   LANGUAGE_LABELS,
+  GENRE_EMOJI,
+  GENRE_LABELS,
+  GENRE_ORDER,
+  SongGenre,
   Playlist,
   SongLanguage,
   StorageSourceType,
@@ -25,7 +29,7 @@ import {
 } from '../types/music';
 import { ModalDialog } from './ModalDialog';
 
-export const APP_VERSION = 'v1.22';
+export const APP_VERSION = 'v1.23';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
@@ -157,7 +161,13 @@ interface TrackEditModalProps {
   onClose: () => void;
   onSave: (
     trackId: string,
-    patch: { title: string; artist: string; album: string; language: SongLanguage }
+    patch: {
+      title: string;
+      artist: string;
+      album: string;
+      language: SongLanguage;
+      genres: SongGenre[];
+    }
   ) => Promise<void>;
 }
 
@@ -170,6 +180,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
   const [artist, setArtist] = useState('');
   const [album, setAlbum] = useState('');
   const [language, setLanguage] = useState<SongLanguage>('zh');
+  const [genres, setGenres] = useState<SongGenre[]>([]);
 
   useEffect(() => {
     if (track) {
@@ -177,8 +188,13 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
       setArtist(track.artist);
       setAlbum(track.album);
       setLanguage(track.language);
+      setGenres(track.genres ? [...track.genres] : []);
     }
   }, [track]);
+
+  const toggleGenre = (g: SongGenre) => {
+    setGenres((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -188,6 +204,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
       artist: artist.trim() || '未知創作者',
       album: album.trim() || '單曲 / 未分類專輯',
       language,
+      genres: GENRE_ORDER.filter((g) => genres.includes(g)),
     });
     onClose();
   };
@@ -236,6 +253,29 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="form-field">
+            <span className="form-label-text">
+              風格標籤（可複選）
+              {track.tagSource === 'ai' && !track.isGenreManual && (
+                <span className="genre-source-hint">目前為 AI 標註{track.tagUncertain ? '（不確定）' : ''}</span>
+              )}
+            </span>
+            <div className="genre-chip-picker" role="group" aria-label="風格標籤">
+              {GENRE_ORDER.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  className={`genre-chip genre-${g} ${genres.includes(g) ? 'is-selected' : ''}`}
+                  aria-pressed={genres.includes(g)}
+                  onClick={() => toggleGenre(g)}
+                >
+                  <span aria-hidden>{GENRE_EMOJI[g]}</span>
+                  {GENRE_LABELS[g]}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="form-field">

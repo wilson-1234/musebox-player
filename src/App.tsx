@@ -28,6 +28,7 @@ import {
   Shuffle,
   SlidersHorizontal,
   Sparkles,
+  Tags,
   Trash2,
   User,
   X,
@@ -47,18 +48,23 @@ import { QueueModal } from './components/QueueModal';
 import {
   ArtistCategoryGrid,
   FolderCategoryGrid,
+  GenreCategoryGrid,
   LanguageCategoryGrid,
 } from './components/SmartCategoryGrid';
 import { SortableTrackList } from './components/SortableTrackList';
+import { applySongTags, loadTagPack, TagPack } from './utils/songTags';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { IMusicRepository, ImportResult } from './repositories/IMusicRepository';
 import { LocalMusicRepository } from './repositories/LocalMusicRepository';
 import { RemoteStreamRepository } from './repositories/RemoteStreamRepository';
 import {
+  GENRE_EMOJI,
+  GENRE_LABELS,
   LANGUAGE_LABELS,
   ListDensity,
   NavigationTab,
   Playlist,
+  SongGenre,
   SongLanguage,
   SortField,
   SortOrder,
@@ -145,7 +151,19 @@ export const App: React.FC = () => {
     localStorage.setItem('musebox_sort_toolbar_open', isSortToolbarOpen ? '1' : '0');
   }, [isSortToolbarOpen]);
 
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [rawTracks, setTracks] = useState<Track[]>([]);
+  // v1.23：AI 語言／風格標籤檔（public/echo-tags.json），作為顯示層套用，不覆蓋手動設定
+  const [tagPack, setTagPack] = useState<TagPack | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadTagPack().then((pack) => {
+      if (alive) setTagPack(pack);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const tracks = useMemo(() => applySongTags(rawTracks, tagPack), [rawTracks, tagPack]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -842,6 +860,12 @@ export const App: React.FC = () => {
       case 'languages':
         if (!activeTab.selectedLanguage) return tracks;
         return tracks.filter((t) => t.language === activeTab.selectedLanguage);
+      case 'genres': {
+        const g = activeTab.selectedGenre;
+        if (!g) return tracks;
+        if (g === 'uncertain') return tracks.filter((t) => t.tagUncertain);
+        return tracks.filter((t) => t.genres?.includes(g));
+      }
       case 'playlist': {
         if (!activePlaylist) return [];
         return activePlaylist.trackIds
@@ -944,12 +968,27 @@ export const App: React.FC = () => {
   const handleSaveTrackEdit = useCallback(
     async (
       trackId: string,
-      patch: { title: string; artist: string; album: string; language: SongLanguage }
+      patch: {
+        title: string;
+        artist: string;
+        album: string;
+        language: SongLanguage;
+        genres: SongGenre[];
+      }
     ) => {
+      // 只有使用者真的改了語言／風格才標記為手動，否則保留 AI 標籤檔的結果
+      const shown = tracks.find((t) => t.id === trackId);
+      const languageChanged = !shown || shown.language !== patch.language;
+      const genresChanged =
+        !shown || (shown.genres || []).slice().sort().join(',') !== patch.genres.slice().sort().join(',');
+      const { genres, language, ...rest } = patch;
       const updated = await repository.updateTrackMetadata(trackId, {
-        ...patch,
+        ...rest,
         isArtistManual: true,
-        isLanguageManual: true,
+        ...(languageChanged || shown?.isLanguageManual
+          ? { language, isLanguageManual: true }
+          : {}),
+        ...(genresChanged || shown?.isGenreManual ? { genres, isGenreManual: true } : {}),
       });
       if (updated) {
         setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
@@ -1175,8 +1214,22 @@ export const App: React.FC = () => {
         }
         return {
           title: '智慧分類：依語言',
-          subtitle: '自動辨識華語、日語、韓語、英語與純音樂曲目',
+          subtitle: 'AI 標註＋自動辨識：華語、台語、粵語、英語、日語、韓語、其他語言與無人聲',
         };
+      case 'genres': {
+        const g = activeTab.selectedGenre;
+        if (g) {
+          return {
+            title: g === 'uncertain' ? '待確認風格的歌曲' : `${GENRE_EMOJI[g]} ${GENRE_LABELS[g]}`,
+            subtitle: `風格智慧分類 · ${baseViewTracks.length} 首歌曲（一首歌可屬於多個風格）`,
+            backAction: () => setActiveTab({ kind: 'genres' }),
+          };
+        }
+        return {
+          title: '智慧分類：依風格',
+          subtitle: 'AI 逐首閱讀歌名、歌手與歌詞標註：流行、古風、DJ、純音樂、遊戲配樂…',
+        };
+      }
       case 'playlist':
         return {
           title: activePlaylist?.name ?? '自訂歌單',
@@ -1190,6 +1243,7 @@ export const App: React.FC = () => {
   const isShowingCategoryCards =
     (activeTab.kind === 'artists' && !activeTab.selectedArtist) ||
     (activeTab.kind === 'languages' && !activeTab.selectedLanguage) ||
+    (activeTab.kind === 'genres' && !activeTab.selectedGenre) ||
     (activeTab.kind === 'folders' && !activeTab.selectedFolder);
 
   const unsyncedDateCount = useMemo(
@@ -1366,6 +1420,15 @@ export const App: React.FC = () => {
 
           <button
             type="button"
+            className={`nav-item ${activeTab.kind === 'genres' ? 'is-active' : ''}`}
+            onClick={() => switchTab({ kind: 'genres' })}
+          >
+            <Tags size={18} />
+            <span>依風格分類</span>
+          </button>
+
+          <button
+            type="button"
             className={`nav-item ${activeTab.kind === 'folders' ? 'is-active' : ''}`}
             onClick={() => switchTab({ kind: 'folders' })}
           >
@@ -1465,7 +1528,7 @@ export const App: React.FC = () => {
             <Search size={16} className="search-icon" />
             <input
               type="search"
-              placeholder="搜尋歌名、創作者、語言..."
+              placeholder="搜尋歌名、創作者、語言、風格..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="搜尋音樂庫"
@@ -1961,18 +2024,42 @@ export const App: React.FC = () => {
                   }
                 }}
               />
-            ) : (
-              <LanguageCategoryGrid
-                tracks={filterTracksByQuery(tracks, searchQuery)}
-                onSelectLanguage={(lang) =>
-                  setActiveTab({ kind: 'languages', selectedLanguage: lang })
-                }
-                onPlayLanguageAll={(_lang, trackIds) => {
-                  if (trackIds.length > 0) {
-                    player.playTrackFromList(trackIds[0], trackIds);
+            ) : activeTab.kind === 'genres' ? (
+              <>
+                <CategoryKindSwitch
+                  value="genres"
+                  onChange={(kind) => switchTab({ kind })}
+                />
+                <GenreCategoryGrid
+                  tracks={filterTracksByQuery(tracks, searchQuery)}
+                  onSelectGenre={(genre) =>
+                    setActiveTab({ kind: 'genres', selectedGenre: genre })
                   }
-                }}
-              />
+                  onPlayGenreAll={(_genre, trackIds) => {
+                    if (trackIds.length > 0) {
+                      player.playTrackFromList(trackIds[0], trackIds);
+                    }
+                  }}
+                />
+              </>
+            ) : (
+              <>
+                <CategoryKindSwitch
+                  value="languages"
+                  onChange={(kind) => switchTab({ kind })}
+                />
+                <LanguageCategoryGrid
+                  tracks={filterTracksByQuery(tracks, searchQuery)}
+                  onSelectLanguage={(lang) =>
+                    setActiveTab({ kind: 'languages', selectedLanguage: lang })
+                  }
+                  onPlayLanguageAll={(_lang, trackIds) => {
+                    if (trackIds.length > 0) {
+                      player.playTrackFromList(trackIds[0], trackIds);
+                    }
+                  }}
+                />
+              </>
             )
           ) : displayedTracks.length === 0 ? (
             <div className="empty-state empty-state--compact">
@@ -2078,11 +2165,13 @@ export const App: React.FC = () => {
         </button>
         <button
           type="button"
-          className={`mobile-nav-btn ${activeTab.kind === 'languages' ? 'is-active' : ''}`}
+          className={`mobile-nav-btn ${
+            activeTab.kind === 'languages' || activeTab.kind === 'genres' ? 'is-active' : ''
+          }`}
           onClick={() => switchTab({ kind: 'languages' })}
         >
-          <Globe size={19} />
-          <span>語言分類</span>
+          <Tags size={19} />
+          <span>語言／風格</span>
         </button>
         <button
           type="button"
@@ -2219,3 +2308,30 @@ export const App: React.FC = () => {
     </div>
   );
 };
+
+/** 「語言／風格」分類切換（手機底部只有一個入口，進來後可切換） */
+const CategoryKindSwitch: React.FC<{
+  value: 'languages' | 'genres';
+  onChange: (kind: 'languages' | 'genres') => void;
+}> = ({ value, onChange }) => (
+  <div className="category-kind-switch" role="tablist" aria-label="分類方式">
+    <button
+      type="button"
+      role="tab"
+      aria-selected={value === 'languages'}
+      className={value === 'languages' ? 'is-active' : ''}
+      onClick={() => onChange('languages')}
+    >
+      <Globe size={15} /> 依語言
+    </button>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={value === 'genres'}
+      className={value === 'genres' ? 'is-active' : ''}
+      onClick={() => onChange('genres')}
+    >
+      <Tags size={15} /> 依風格
+    </button>
+  </div>
+);

@@ -1352,6 +1352,8 @@ export class LocalMusicRepository implements IMusicRepository {
         playCount: t.playCount,
         isArtistManual: t.isArtistManual,
         isLanguageManual: t.isLanguageManual,
+        genres: t.genres,
+        isGenreManual: t.isGenreManual,
       })),
     };
     return JSON.stringify(payload, null, 2);
@@ -1381,6 +1383,8 @@ export class LocalMusicRepository implements IMusicRepository {
             isFavorite: Boolean(item.isFavorite ?? target.isFavorite),
             isArtistManual: item.isArtistManual ?? target.isArtistManual,
             isLanguageManual: item.isLanguageManual ?? target.isLanguageManual,
+            genres: Array.isArray(item.genres) ? item.genres : target.genres,
+            isGenreManual: item.isGenreManual ?? target.isGenreManual,
           });
           tracksUpdated++;
         }

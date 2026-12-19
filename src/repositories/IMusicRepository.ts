@@ -19,6 +19,8 @@ export type TrackEditablePatch = Partial<
     | 'lastPlayedAt'
     | 'isArtistManual'
     | 'isLanguageManual'
+    | 'genres'
+    | 'isGenreManual'
   >
 >;
 

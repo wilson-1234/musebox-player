@@ -1,4 +1,4 @@
-import { LANGUAGE_LABELS, SortField, SortOrder, Track } from '../types/music';
+import { GENRE_LABELS, LANGUAGE_LABELS, SortField, SortOrder, Track } from '../types/music';
 
 const naturalCollator = new Intl.Collator(['zh-Hant', 'ja', 'ko', 'en'], {
   numeric: true,
@@ -11,7 +11,9 @@ export function filterTracksByQuery(tracks: Track[], query: string): Track[] {
 
   return tracks.filter((t) => {
     const langLabel = LANGUAGE_LABELS[t.language] || '';
+    const genreLabels = (t.genres || []).map((g) => GENRE_LABELS[g] || '').join(' ');
     return (
+      genreLabels.toLowerCase().includes(q) ||
       t.title.toLowerCase().includes(q) ||
       t.artist.toLowerCase().includes(q) ||
       t.album.toLowerCase().includes(q) ||
