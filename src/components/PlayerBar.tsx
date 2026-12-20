@@ -102,7 +102,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onOpenQueue,
   onSelectArtist,
 }) => {
-  const { t, langLabel } = useI18n();
+  const { locale, t, langLabel } = useI18n();
+  const isEn = locale === 'en';
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
   // v1.21：只在放大播放器顯示動態歌詞；迷你播放列維持精簡，方便切歌與暫停
   const lyricsText = currentTrack?.lyrics;
@@ -383,7 +384,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       <ModalDialog
         isOpen={isMobileExpanded && Boolean(currentTrack)}
         onClose={() => setIsMobileExpanded(false)}
-        title="正在播放"
+        title={isEn ? 'Now Playing' : '正在播放'}
         maxWidth={showExpandedLyrics ? '32rem' : '28rem'}
         className={showExpandedLyrics ? 'expanded-player-dialog has-lyrics' : 'expanded-player-dialog'}
       >
@@ -447,10 +448,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               />
             ) : (
               <div className="expanded-no-lyrics">
-                <span>暫無歌詞</span>
+                <span>{isEn ? 'No Lyrics' : '暫無歌詞'}</span>
                 {onOpenLyrics && (
                   <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenLyrics}>
-                    匯入 .lrc
+                    {isEn ? 'Import .lrc' : '匯入 .lrc'}
                   </button>
                 )}
                 {onImportLyricsPack && (
@@ -578,7 +579,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 onClick={onOpenLyrics}
               >
                 <FileText size={15} />
-                動態歌詞
+                {isEn ? 'Synced Lyrics' : '動態歌詞'}
               </button>
               <button
                 type="button"
@@ -587,10 +588,16 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               >
                 <Sliders size={15} />
                 {sleepTimerMode === 'countdown'
-                  ? `定時 ${formatDuration(sleepRemainingSec)}`
+                  ? isEn
+                    ? `Timer ${formatDuration(sleepRemainingSec)}`
+                    : `定時 ${formatDuration(sleepRemainingSec)}`
                   : playbackRate !== 1.0
-                    ? `音效 (${playbackRate}x)`
-                    : '音效／定時'}
+                    ? isEn
+                      ? `EQ (${playbackRate}x)`
+                      : `音效 (${playbackRate}x)`
+                    : isEn
+                      ? 'EQ / Timer'
+                      : '音效／定時'}
               </button>
               <button
                 type="button"
@@ -598,7 +605,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 onClick={onOpenQueue}
               >
                 <ListOrdered size={15} />
-                待播佇列
+                {isEn ? 'Up Next' : '待播佇列'}
               </button>
             </div>
 
@@ -608,7 +615,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               onClick={() => setIsMobileExpanded(false)}
             >
               <ChevronDown size={18} />
-              收合播放面板
+              {isEn ? 'Collapse Player' : '收合播放面板'}
             </button>
           </div>
         )}

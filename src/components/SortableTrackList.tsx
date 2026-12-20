@@ -592,7 +592,7 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                 }}
               >
                 <ListEnd size={18} />
-                <span>插播為下一首 (Play Next)</span>
+                <span>{locale === 'en' ? 'Play Next' : '插播為下一首 (Play Next)'}</span>
               </button>
             )}
 
@@ -606,7 +606,7 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
               }}
             >
               <ListPlus size={18} />
-              <span>加入自訂歌單</span>
+              <span>{locale === 'en' ? 'Add to Playlist' : '加入自訂歌單'}</span>
             </button>
 
             <button
@@ -619,7 +619,7 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
               }}
             >
               <Edit3 size={18} />
-              <span>編輯歌名／創作者／語言分類</span>
+              <span>{locale === 'en' ? 'Edit Title / Artist / Tags' : '編輯歌名／創作者／語言分類'}</span>
             </button>
 
             {allowCustomReorder && (
@@ -633,7 +633,7 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                   }}
                 >
                   <ArrowUp size={18} />
-                  <span>在歌單中上移一首</span>
+                  <span>{locale === 'en' ? 'Move Up in Playlist' : '在歌單中上移一首'}</span>
                 </button>
                 <button
                   type="button"
@@ -644,7 +644,7 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                   }}
                 >
                   <ArrowDown size={18} />
-                  <span>在歌單中下移一首</span>
+                  <span>{locale === 'en' ? 'Move Down in Playlist' : '在歌單中下移一首'}</span>
                 </button>
               </>
             )}
@@ -659,7 +659,15 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
               }}
             >
               <Trash2 size={18} />
-              <span>{isInsidePlaylist ? '從此歌單移除' : '從本機曲庫刪除此歌'}</span>
+              <span>
+                {isInsidePlaylist
+                  ? locale === 'en'
+                    ? 'Remove from Playlist'
+                    : '從此歌單移除'
+                  : locale === 'en'
+                    ? 'Delete from Local Library'
+                    : '從本機曲庫刪除此歌'}
+              </span>
             </button>
           </div>
         )}
