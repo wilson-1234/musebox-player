@@ -62,6 +62,9 @@ export interface IMusicRepository {
   /** v1.30：復原上一次的失效曲目清理，回傳復原數量 */
   restoreLastCleanup?(): Promise<number>;
 
+  /** v1.32：歌曲檔案位置（音樂資料夾內的相對路徑，前面加上資料夾名稱）；不知道時回傳 null */
+  getTrackFileLocation?(trackId: string): Promise<string | null>;
+
   getTrackAudioUrl(trackId: string): Promise<string | null>;
 
   /** v1.18：曲目沒有歌詞時，自動載入與音檔同名的 .lrc，成功則回傳更新後的曲目 */

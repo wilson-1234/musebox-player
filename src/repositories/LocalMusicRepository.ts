@@ -5,6 +5,8 @@ import {
   buildHandleTrackId,
   buildLocalTrackId,
   buildTrackFromNameInstant,
+  isDuplicateFolderName,
+  isInDuplicateFolder,
   isSupportedAudioFile,
   parseAudioHeaderEnrichment,
   sniffAudioMimeFromBytes,
@@ -407,6 +409,17 @@ export class LocalMusicRepository implements IMusicRepository {
     for (const t of tracks) {
       if (!t.id.startsWith('handle_')) continue;
       const rel = t.id.slice('handle_'.length);
+      // v1.32：「重複」資料夾裡的曲目一律視為失效（掃描已不再進入該資料夾），只要它上層資料夾這次有被掃描
+      if (isInDuplicateFolder(rel)) {
+        const parts = rel.split('/');
+        const dupAt = parts.findIndex(isDuplicateFolderName);
+        const parentDir = parts.slice(0, dupAt).join('/');
+        if (scannedDirs.has(parentDir) || [...scannedDirs].some((d) => d.startsWith(`${parentDir}/`))) {
+          inScope++;
+          dead.push(t);
+        }
+        continue;
+      }
       if (!scannedDirs.has(dirOf(rel))) continue;
       inScope++;
       // 這次有綁到檔案（含改名後沿用舊 id 的曲目），或控制代碼記錄的路徑有被掃描到，都算存在
@@ -425,6 +438,29 @@ export class LocalMusicRepository implements IMusicRepository {
     const deadSet = new Set(dead.map((t) => t.id));
     const playlists = await db.getAll('playlists');
     const touchedPlaylists = playlists.filter((pl) => pl.trackIds.some((id) => deadSet.has(id)));
+
+    // v1.32：「重複」資料夾裡的曲目若有收藏／播放次數／歌單位置，先轉給同檔名的保留曲目（唯一時）
+    const keepersByName = new Map<string, Track[]>();
+    for (const t of tracks) {
+      if (deadSet.has(t.id)) continue;
+      const k = t.fileName.toLowerCase();
+      keepersByName.set(k, [...(keepersByName.get(k) || []), t]);
+    }
+    const replaceId = new Map<string, string>();
+    const updatedKeepers = new Map<string, Track>();
+    for (const d of dead) {
+      if (!isInDuplicateFolder(d.id.slice('handle_'.length))) continue;
+      const ks = keepersByName.get(d.fileName.toLowerCase()) || [];
+      if (ks.length !== 1) continue;
+      const k = updatedKeepers.get(ks[0].id) ?? ks[0];
+      updatedKeepers.set(k.id, {
+        ...k,
+        isFavorite: k.isFavorite || d.isFavorite,
+        playCount: (k.playCount || 0) + (d.playCount || 0),
+        lastPlayedAt: Math.max(k.lastPlayedAt || 0, d.lastPlayedAt || 0) || undefined,
+      });
+      replaceId.set(d.id, k.id);
+    }
 
     // 一次復原：存不進去就不刪
     try {
@@ -450,15 +486,33 @@ export class LocalMusicRepository implements IMusicRepository {
       void tx.objectStore('audioBlobs').delete(id);
       void tx.objectStore('audioHandles').delete(id);
     }
+    for (const k of updatedKeepers.values()) void tx.objectStore('tracks').put(k);
     for (const pl of touchedPlaylists) {
-      void tx.objectStore('playlists').put({
-        ...pl,
-        trackIds: pl.trackIds.filter((id) => !deadSet.has(id)),
-        updatedAt: Date.now(),
-      });
+      const seen = new Set<string>();
+      const trackIds = pl.trackIds
+        .map((id) => replaceId.get(id) ?? id)
+        .filter((id) => !deadSet.has(id))
+        .filter((id) => (seen.has(id) ? false : (seen.add(id), true)));
+      void tx.objectStore('playlists').put({ ...pl, trackIds, updatedAt: Date.now() });
     }
     await tx.done;
     return { removed: deadSet.size };
+  }
+
+  /** v1.32：歌曲檔案位置：「音樂資料夾名稱/相對路徑」；沒有路徑資訊時回傳檔名 */
+  async getTrackFileLocation(trackId: string): Promise<string | null> {
+    const db = await this.getDb();
+    const track = await db.get('tracks', trackId);
+    const handleRec = await db.get('audioHandles', trackId);
+    let rel = handleRec?.relativePath || (trackId.startsWith('handle_') ? trackId.slice('handle_'.length) : '');
+    if (!rel) return track?.fileName ?? null;
+    try {
+      const root = await db.get('dirHandles', 'primary_music_dir');
+      if (root?.handle?.name && trackId.startsWith('handle_')) rel = `${root.handle.name}/${rel}`;
+    } catch {
+      // 讀不到資料夾名稱就只顯示相對路徑
+    }
+    return rel;
   }
 
   /** v1.30：復原上一次清理（曲目紀錄與歌單位置；檔案控制代碼需重新掃描資料夾才會接回） */
@@ -621,7 +675,12 @@ export class LocalMusicRepository implements IMusicRepository {
 
     // 直接過濾非音檔與 < 512 bytes 的 0-byte 損毀空檔！
     const audioFiles = files
-      .filter((f) => isSupportedAudioFile(f) && f.size >= 512)
+      .filter(
+        (f) =>
+          isSupportedAudioFile(f) &&
+          f.size >= 512 &&
+          !isInDuplicateFolder((f as File & { webkitRelativePath?: string }).webkitRelativePath || '')
+      )
       .sort((a, b) => compareCleanFileNamePriority(a.name, b.name));
 
     const total = audioFiles.length;
@@ -1500,6 +1559,7 @@ export class LocalMusicRepository implements IMusicRepository {
         if (entry.name.startsWith('.')) continue;
         const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
         if (entry.kind === 'directory') {
+          if (isDuplicateFolderName(entry.name)) continue;
           await this.collectLrcHandles(entry as FileSystemDirectoryHandle, rel, depth + 1, out);
         } else if (/\.lrc$/i.test(entry.name)) {
           out.set(rel.replace(/\.[^./]+$/, '').toLowerCase(), entry as FileSystemFileHandle);

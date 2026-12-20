@@ -1022,6 +1022,13 @@ export const App: React.FC = () => {
     [repository, showToast]
   );
 
+  // v1.32：編輯歌曲資訊中的檔案位置（固定參照，避免每次重繪重新讀取）
+  const getTrackFileLocation = useCallback(
+    async (trackId: string) =>
+      repository.getTrackFileLocation ? repository.getTrackFileLocation(trackId) : null,
+    [repository]
+  );
+
   const handleSaveTrackEdit = useCallback(
     async (
       trackId: string,
@@ -2391,6 +2398,8 @@ export const App: React.FC = () => {
         track={editingTrack}
         onClose={() => setEditingTrack(null)}
         onSave={handleSaveTrackEdit}
+        getFileLocation={getTrackFileLocation}
+        onNotify={showToast}
       />
 
       <BatchTagModal

@@ -209,6 +209,8 @@ export async function scanDirectoryHandlesFast(
           }
         }
       } else if (entry.kind === 'directory') {
+        // v1.32：「重複」資料夾放的是整理時移出的重複檔，不匯入
+        if (isDuplicateFolderName(entry.name)) continue;
         const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
         await walkDir(entry as FileSystemDirectoryHandle, nextPrefix, depth + 1);
       }
@@ -331,6 +333,18 @@ async function compressCoverPictureSafe(
 
 export function buildLocalTrackId(file: Pick<File, 'name' | 'size'>): string {
   return `local_${file.name}_${file.size}`;
+}
+
+/** v1.32：整理時移出重複檔的資料夾名稱 */
+export const DUPLICATE_FOLDER_NAME = '重複';
+
+export function isDuplicateFolderName(name: string): boolean {
+  return name === DUPLICATE_FOLDER_NAME;
+}
+
+/** 相對路徑中是否有一層資料夾叫「重複」 */
+export function isInDuplicateFolder(relativePath: string): boolean {
+  return relativePath.split('/').slice(0, -1).some(isDuplicateFolderName);
 }
 
 export function buildHandleTrackId(relativePath: string): string {

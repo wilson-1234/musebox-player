@@ -3374,3 +3374,21 @@ dialog::backdrop {
     grid-template-columns: minmax(80px, 7.5rem) 1fr auto;
   }
 }
+
+/* v1.32：編輯歌曲資訊中的檔案位置 */
+.file-location-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.file-location-text {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.12);
+  font-size: 0.85em;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

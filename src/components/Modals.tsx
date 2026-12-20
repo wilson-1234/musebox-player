@@ -29,7 +29,7 @@ import {
 } from '../types/music';
 import { ModalDialog } from './ModalDialog';
 
-export const APP_VERSION = 'v1.31';
+export const APP_VERSION = 'v1.32';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
@@ -159,6 +159,9 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
 interface TrackEditModalProps {
   track: Track | null;
   onClose: () => void;
+  /** v1.32：取得檔案位置（沒有提供或回傳 null 時顯示檔名） */
+  getFileLocation?: (trackId: string) => Promise<string | null>;
+  onNotify?: (msg: string) => void;
   onSave: (
     trackId: string,
     patch: {
@@ -175,8 +178,45 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
   track,
   onClose,
   onSave,
+  getFileLocation,
+  onNotify,
 }) => {
   const [title, setTitle] = useState('');
+  const [fileLocation, setFileLocation] = useState('');
+
+  useEffect(() => {
+    if (!track) return;
+    let cancelled = false;
+    setFileLocation(track.fileName);
+    void (async () => {
+      try {
+        const loc = getFileLocation ? await getFileLocation(track.id) : null;
+        if (!cancelled && loc) setFileLocation(loc);
+      } catch {
+        // 取不到就維持顯示檔名
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [track, getFileLocation]);
+
+  const copyFileLocation = async () => {
+    try {
+      await navigator.clipboard.writeText(fileLocation);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = fileLocation;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    onNotify?.('已複製檔案位置');
+  };
   const [artist, setArtist] = useState('');
   const [album, setAlbum] = useState('');
   const [language, setLanguage] = useState<SongLanguage>('zh');
@@ -286,6 +326,16 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
               value={album}
               onChange={(e) => setAlbum(e.target.value)}
             />
+          </div>
+
+          <div className="form-field">
+            <span className="form-label-text">檔案位置</span>
+            <div className="file-location-row">
+              <code className="file-location-text">{fileLocation}</code>
+              <button type="button" className="btn btn-ghost" onClick={() => void copyFileLocation()}>
+                複製
+              </button>
+            </div>
           </div>
 
           <p className="form-hint">原始檔名：{track.fileName}</p>
