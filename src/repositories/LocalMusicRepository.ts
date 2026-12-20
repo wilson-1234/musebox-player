@@ -181,11 +181,13 @@ export class LocalMusicRepository implements IMusicRepository {
     const dedupeMap = this.buildDedupeMap(existingTracks);
     // 改名對照（public/echo-renames.json：舊相對路徑 → 新相對路徑），讓改名後的檔案沿用舊曲目（收藏／歌單／播放紀錄）
     const oldRelByNew = new Map<string, string>();
+    let renameMap: Record<string, string> = {};
     try {
       const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
       const res = await fetch(`${base}echo-renames.json`, { cache: 'no-cache' });
       if (res.ok) {
         const map = (await res.json()) as Record<string, string>;
+        renameMap = map;
         for (const [o, n] of Object.entries(map)) oldRelByNew.set(n, o);
       }
     } catch {
@@ -332,7 +334,89 @@ export class LocalMusicRepository implements IMusicRepository {
       await new Promise((r) => window.setTimeout(r, 0));
     }
 
+    // v1.28：先前已掃描過改名後檔案時，舊名稱的曲目會殘留成「幽靈」；這裡把它們的收藏／播放紀錄／歌單合併到新名稱曲目後移除
+    try {
+      await this.mergeRenamedGhosts(renameMap);
+    } catch {
+      // 合併失敗不影響匯入結果
+    }
+
     return { added, skipped, failed };
+  }
+
+  /** 把「舊檔名曲目」合併進「改名後曲目」：保留收藏、播放次數、手動設定與歌單位置，然後刪除舊曲目 */
+  private async mergeRenamedGhosts(renameMap: Record<string, string>): Promise<number> {
+    const entries = Object.entries(renameMap);
+    if (entries.length === 0) return 0;
+    const baseOf = (rel: string) => (rel.split('/').pop() || rel).toLowerCase();
+    const newByOldRel = new Map<string, string>();
+    const newByOldBase = new Map<string, string>();
+    for (const [o, n] of entries) {
+      newByOldRel.set(o, baseOf(n));
+      newByOldBase.set(baseOf(o), baseOf(n));
+    }
+    const db = await this.getDb();
+    const tracks = await db.getAll('tracks');
+    const byName = new Map<string, Track>();
+    for (const t of tracks) byName.set(t.fileName.toLowerCase(), t);
+
+    const merges: { ghost: Track; target: Track }[] = [];
+    for (const g of tracks) {
+      const newName =
+        (g.id.startsWith('handle_') ? newByOldRel.get(g.id.slice('handle_'.length)) : undefined) ??
+        newByOldBase.get(g.fileName.toLowerCase());
+      if (!newName || newName === g.fileName.toLowerCase()) continue;
+      const target = byName.get(newName);
+      if (target && target.id !== g.id) merges.push({ ghost: g, target });
+    }
+    if (merges.length === 0) return 0;
+
+    const idMap = new Map<string, string>();
+    const merged = new Map<string, Track>();
+    for (const { ghost: g, target } of merges) {
+      const t = (merged.get(target.id) ?? target) as Track & Record<string, unknown>;
+      const gg = g as Track & Record<string, unknown>;
+      const next: Track & Record<string, unknown> = {
+        ...t,
+        isFavorite: t.isFavorite || g.isFavorite,
+        playCount: (t.playCount || 0) + (g.playCount || 0),
+        lastPlayedAt: Math.max(t.lastPlayedAt || 0, g.lastPlayedAt || 0) || undefined,
+        addedAt: Math.min(t.addedAt || Infinity, g.addedAt || Infinity),
+      };
+      if (g.isArtistManual) {
+        next.artist = g.artist;
+        next.isArtistManual = true;
+      }
+      if (g.isLanguageManual) {
+        next.language = g.language;
+        next.isLanguageManual = true;
+      }
+      if (gg.isGenreManual) {
+        next.genres = gg.genres;
+        next.isGenreManual = true;
+      }
+      merged.set(target.id, next);
+      idMap.set(g.id, target.id);
+    }
+
+    const playlists = await db.getAll('playlists');
+    const tx = db.transaction(['tracks', 'audioBlobs', 'audioHandles', 'playlists'], 'readwrite');
+    for (const t of merged.values()) void tx.objectStore('tracks').put(t);
+    for (const gid of idMap.keys()) {
+      void tx.objectStore('tracks').delete(gid);
+      void tx.objectStore('audioBlobs').delete(gid);
+      void tx.objectStore('audioHandles').delete(gid);
+    }
+    for (const pl of playlists) {
+      if (!pl.trackIds.some((id) => idMap.has(id))) continue;
+      const seen = new Set<string>();
+      const trackIds = pl.trackIds
+        .map((id) => idMap.get(id) ?? id)
+        .filter((id) => (seen.has(id) ? false : (seen.add(id), true)));
+      void tx.objectStore('playlists').put({ ...pl, trackIds, updatedAt: Date.now() });
+    }
+    await tx.done;
+    return idMap.size;
   }
 
   /**
