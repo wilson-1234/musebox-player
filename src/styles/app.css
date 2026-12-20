@@ -2241,11 +2241,12 @@ dialog::backdrop {
   line-height: 1.5;
   text-align: center;
   transition:
-    color 0.35s ease,
-    background-color 0.35s ease,
-    opacity 0.45s ease,
-    filter 0.45s ease,
-    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease,
+    opacity 0.25s ease,
+    filter 0.25s ease,
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .lyric-line--synced {
@@ -2256,8 +2257,8 @@ dialog::backdrop {
   align-items: center;
   gap: 0.1rem;
   transform-origin: center;
-  /* v1.22：離目前句越遠越淡（--dist 0~6） */
-  opacity: max(0.28, calc(1 - var(--dist, 0) * 0.16));
+  /* v1.25：非目前句明顯變暗，越遠越淡（--dist 0~6）；唱過的再暗一點 */
+  opacity: max(0.22, calc(0.5 - var(--dist, 0) * 0.05));
   -webkit-touch-callout: none;
   user-select: none;
 }
@@ -2277,26 +2278,39 @@ dialog::backdrop {
   color: var(--text-muted);
 }
 
-/* 目前句放大＋由左至右填色（--lyric-progress 每畫格更新） */
+.lyric-line--synced.is-past {
+  opacity: max(0.18, calc(0.4 - var(--dist, 0) * 0.05));
+}
+
+/* v1.25：目前唱到的那一句一定亮起：主題色實心文字、粗體、放大、柔光。
+   逐字填色只是額外效果，瀏覽器不支援時仍是實心主題色。 */
 .lyric-line.is-active {
-  color: var(--text-primary);
+  color: var(--accent);
   background: var(--bg-active);
-  font-weight: 700;
+  font-weight: 800;
   opacity: 1;
   filter: none;
-  transform: scale(1.07);
+  transform: scale(1.1);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .lyric-line.is-active .lyric-line-text {
-  background-image: linear-gradient(
-    90deg,
-    var(--accent) var(--lyric-progress, 0%),
-    var(--text-primary) var(--lyric-progress, 0%)
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
+  color: var(--accent);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) and (color: color-mix(in srgb, red 50%, blue)) {
+  .lyric-line.is-active .lyric-line-text {
+    background-image: linear-gradient(
+      90deg,
+      var(--accent) var(--lyric-progress, 0%),
+      color-mix(in srgb, var(--accent) 62%, var(--text-primary)) var(--lyric-progress, 0%)
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    text-shadow: none;
+  }
 }
 
 .lyric-line.is-active .lyric-line-sub {
