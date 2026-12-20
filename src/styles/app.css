@@ -110,10 +110,14 @@ select {
   grid-area: sidebar;
   display: flex;
   flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
   background-color: var(--bg-surface);
   border-inline-end: 1px solid var(--border-subtle);
   padding: 1.1rem 0.85rem;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 
@@ -178,8 +182,7 @@ select {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  flex: 1 1 auto;
-  min-block-size: 0;
+  flex: 1 0 auto;
 }
 
 .nav-section-label {
@@ -243,9 +246,7 @@ select {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
 }
 
 .sidebar-empty-hint {
@@ -260,6 +261,8 @@ select {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  flex-shrink: 0;
+  margin-block-start: 0.75rem;
   padding-block-start: 0.75rem;
   border-block-start: 1px solid var(--border-subtle);
 }
