@@ -63,6 +63,11 @@ function sidecarKeyForFile(file: File): string {
   return rel.replace(/\.[^./]+$/, '').toLowerCase();
 }
 
+function earliestDate(a?: number, b?: number): number {
+  const ok = [a, b].filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+  return ok.length ? Math.min(...ok) : 0;
+}
+
 const SITE_PREFIX_RE = /^(?:yt1s\.com|y2mate\.com|vd6s\.net)[\s\-_]*/i;
 
 /** 讓乾淨原檔名排在 yt1s 前綴或 " (1)" 複本檔之前，優先保留乾淨主檔 */
@@ -349,24 +354,40 @@ export class LocalMusicRepository implements IMusicRepository {
     const entries = Object.entries(renameMap);
     if (entries.length === 0) return 0;
     const baseOf = (rel: string) => (rel.split('/').pop() || rel).toLowerCase();
-    const newByOldRel = new Map<string, string>();
-    const newByOldBase = new Map<string, string>();
+    // 舊相對路徑 → 新相對路徑（精確比對）；只有在舊檔名於對照表中唯一時，才允許用檔名比對（給沒有路徑資訊的曲目）
+    const newRelByOldRel = new Map<string, string>();
+    const newRelByOldBase = new Map<string, string>();
+    const oldBaseCount = new Map<string, number>();
     for (const [o, n] of entries) {
-      newByOldRel.set(o, baseOf(n));
-      newByOldBase.set(baseOf(o), baseOf(n));
+      newRelByOldRel.set(o, n);
+      oldBaseCount.set(baseOf(o), (oldBaseCount.get(baseOf(o)) || 0) + 1);
+      newRelByOldBase.set(baseOf(o), n);
     }
     const db = await this.getDb();
     const tracks = await db.getAll('tracks');
-    const byName = new Map<string, Track>();
-    for (const t of tracks) byName.set(t.fileName.toLowerCase(), t);
+    const byId = new Map<string, Track>();
+    const byName = new Map<string, Track[]>();
+    for (const t of tracks) {
+      byId.set(t.id, t);
+      const k = t.fileName.toLowerCase();
+      byName.set(k, [...(byName.get(k) || []), t]);
+    }
 
     const merges: { ghost: Track; target: Track }[] = [];
     for (const g of tracks) {
-      const newName =
-        (g.id.startsWith('handle_') ? newByOldRel.get(g.id.slice('handle_'.length)) : undefined) ??
-        newByOldBase.get(g.fileName.toLowerCase());
-      if (!newName || newName === g.fileName.toLowerCase()) continue;
-      const target = byName.get(newName);
+      let newRel: string | undefined;
+      if (g.id.startsWith('handle_')) {
+        // 有路徑的曲目只接受精確路徑比對，避免把其他資料夾的同名歌曲誤併
+        newRel = newRelByOldRel.get(g.id.slice('handle_'.length));
+      } else if (
+        oldBaseCount.get(g.fileName.toLowerCase()) === 1 &&
+        (byName.get(g.fileName.toLowerCase()) || []).length === 1
+      ) {
+        newRel = newRelByOldBase.get(g.fileName.toLowerCase());
+      }
+      if (!newRel || baseOf(newRel) === g.fileName.toLowerCase()) continue;
+      const sameName = byName.get(baseOf(newRel)) || [];
+      const target = byId.get(`handle_${newRel}`) ?? (sameName.length === 1 ? sameName[0] : undefined);
       if (target && target.id !== g.id) merges.push({ ghost: g, target });
     }
     if (merges.length === 0) return 0;
@@ -381,7 +402,7 @@ export class LocalMusicRepository implements IMusicRepository {
         isFavorite: t.isFavorite || g.isFavorite,
         playCount: (t.playCount || 0) + (g.playCount || 0),
         lastPlayedAt: Math.max(t.lastPlayedAt || 0, g.lastPlayedAt || 0) || undefined,
-        addedAt: Math.min(t.addedAt || Infinity, g.addedAt || Infinity),
+        addedAt: earliestDate(t.addedAt, g.addedAt),
       };
       if (g.isArtistManual) {
         next.artist = g.artist;
