@@ -185,7 +185,16 @@ const SortableTrackRow: React.FC<RowProps> = ({
             {/* v1.25：歌詞種類標記：動態（有時間軸）／估算（時間為估算）／文字（無時間軸） */}
             {(() => {
               const kind = getLyricsKind(track.id, track.lyrics);
-              if (!kind) return null;
+              if (!kind) {
+                // v1.25：沒有歌詞的歌標「無詞」；純音樂／無人聲本來就沒詞，不標
+                const instrumental =
+                  track.language === 'instrumental' || track.genres?.some((g) => g === 'pure');
+                return instrumental ? null : (
+                  <span className="lyrics-badge lyrics-badge--none" title="這首沒有歌詞" aria-label="這首沒有歌詞" role="img">
+                    <span className="lyrics-badge-text">無詞</span>
+                  </span>
+                );
+              }
               const info = LYRICS_KIND_INFO[kind];
               return (
                 <span className={`lyrics-badge lyrics-badge--${kind}`} title={info.title} aria-label={info.title} role="img">

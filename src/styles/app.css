@@ -2960,6 +2960,19 @@ dialog::backdrop {
   color: var(--text-muted);
 }
 
+.lyrics-badge--none {
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: inset 0 0 0 1px var(--border-color, rgba(100, 116, 139, 0.35));
+}
+
+@media (max-width: 640px) {
+  /* 手機只顯示圖示時，「無詞」沒有圖示，乾脆隱藏 */
+  .lyrics-badge--none {
+    display: none;
+  }
+}
+
 .track-list-container.density-compact .lyrics-badge {
   font-size: 0.62rem;
   padding: 0.12rem 0.32rem;
