@@ -7,6 +7,7 @@ import {
   FileAudio,
   Files,
   FolderOpen,
+  Globe,
   HardDrive,
   Palette,
   Plus,
@@ -28,8 +29,9 @@ import {
   Track,
 } from '../types/music';
 import { ModalDialog } from './ModalDialog';
+import { useI18n } from '../utils/i18n';
 
-export const APP_VERSION = 'v2.16';
+export const APP_VERSION = 'v2.17';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
@@ -56,12 +58,14 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   zipInputId,
 }) => {
   const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  const { locale } = useI18n();
+  const isEn = locale === 'en';
 
   return (
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
-      title={`匯入本機音樂 (${APP_VERSION} 極速引擎)`}
+      title={isEn ? `Import Local Music (${APP_VERSION})` : `匯入本機音樂 (${APP_VERSION} 極速引擎)`}
       maxWidth="30rem"
     >
       <div className="form-stack">
@@ -576,6 +580,7 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
   onForceRefreshApp,
   onDeduplicateLibrary,
 }) => {
+  const { locale, setLocale, t } = useI18n();
   const [confirmClear, setConfirmClear] = useState(false);
   const [serverInput, setServerInput] = useState(remoteServerUrl || 'http://localhost:8000');
   const [connecting, setConnecting] = useState(false);
@@ -591,15 +596,42 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
-      title={`外觀主題、儲存模式與設定 (${APP_VERSION})`}
+      title={`${t('外觀主題、儲存模式與設定')} (${APP_VERSION})`}
       maxWidth="36rem"
     >
       <div className="form-stack">
+        {/* 介面語言切換（繁體中文 / English） */}
+        <div className="mode-card">
+          <div className="mode-card-header">
+            <Globe size={19} className="accent-icon" />
+            <strong>{t('介面語言')}</strong>
+          </div>
+          <p className="form-hint" style={{ marginBlockStart: '0.35rem' }}>
+            {t('即時切換中文／英文介面（不影響歌名、創作者與歌詞內容）')}
+          </p>
+          <div className="preset-chip-row" style={{ marginBlockStart: '0.55rem' }}>
+            <button
+              type="button"
+              className={`pill-chip ${locale === 'zh' ? 'is-active' : ''}`}
+              onClick={() => setLocale('zh')}
+            >
+              🇹🇼 繁體中文
+            </button>
+            <button
+              type="button"
+              className={`pill-chip ${locale === 'en' ? 'is-active' : ''}`}
+              onClick={() => setLocale('en')}
+            >
+              🌐 English
+            </button>
+          </div>
+        </div>
+
         {/* 外觀主題切換（四款清爽明亮系主題） */}
         <div className="mode-card">
           <div className="mode-card-header">
             <Palette size={19} className="accent-icon" />
-            <strong>播放器明亮主題風格</strong>
+            <strong>{t('播放器明亮主題風格')}</strong>
           </div>
           <div className="preset-chip-row" style={{ marginBlockStart: '0.65rem' }}>
             <button

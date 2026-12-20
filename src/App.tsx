@@ -63,6 +63,7 @@ import {
 } from './components/TagTools';
 import { applySongTags, countUntaggedTracks, loadTagPack, TagPack } from './utils/songTags';
 import { loadTagModel, TagModel } from './utils/tagModel';
+import { useI18n } from './utils/i18n';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { IMusicRepository, ImportResult } from './repositories/IMusicRepository';
 import { LocalMusicRepository } from './repositories/LocalMusicRepository';
@@ -124,6 +125,7 @@ const SORT_FIELD_SHORT_LABELS: Record<SortField, string> = {
 };
 
 export const App: React.FC = () => {
+  const { locale, toggleLocale, t, langLabel, genreLabel } = useI18n();
   const [storageMode, setStorageMode] = useState<StorageSourceType>('local');
   const [remoteServerUrl, setRemoteServerUrl] = useState<string>(
     () => localStorage.getItem('musebox_remote_url') || ''
@@ -1251,91 +1253,130 @@ export const App: React.FC = () => {
   );
 
   const viewHeaderInfo = useMemo(() => {
+    const isEn = locale === 'en';
     switch (activeTab.kind) {
       case 'all':
         return {
-          title: storageMode === 'remote' ? '雲端個人主機曲庫 (方案 A)' : '全部本機音樂',
-          subtitle: `共 ${tracks.length} 首歌曲`,
+          title:
+            storageMode === 'remote'
+              ? isEn
+                ? 'Personal Server Library (Mode A)'
+                : '雲端個人主機曲庫 (方案 A)'
+              : isEn
+                ? 'All Local Music'
+                : '全部本機音樂',
+          subtitle: isEn ? `${tracks.length} songs` : `共 ${tracks.length} 首歌曲`,
         };
       case 'favorites':
         return {
-          title: '我的最愛歌曲',
-          subtitle: `共 ${baseViewTracks.length} 首收藏曲目`,
+          title: isEn ? 'Favorites' : '我的最愛歌曲',
+          subtitle: isEn ? `${baseViewTracks.length} favorite tracks` : `共 ${baseViewTracks.length} 首收藏曲目`,
         };
       case 'recent':
         return {
-          title: '最近播放紀錄',
-          subtitle: `依最後播放時間排序 · ${baseViewTracks.length} 首歌曲`,
+          title: isEn ? 'Recently Played' : '最近播放紀錄',
+          subtitle: isEn
+            ? `Sorted by last played · ${baseViewTracks.length} songs`
+            : `依最後播放時間排序 · ${baseViewTracks.length} 首歌曲`,
         };
       case 'mostPlayed':
         return {
-          title: '最常播放排行榜',
-          subtitle: `依你的個人聆聽次數排序 · ${baseViewTracks.length} 首歌曲`,
+          title: isEn ? 'Most Played' : '最常播放排行榜',
+          subtitle: isEn
+            ? `Sorted by play count · ${baseViewTracks.length} songs`
+            : `依你的個人聆聽次數排序 · ${baseViewTracks.length} 首歌曲`,
         };
       case 'folders':
         if (activeTab.selectedFolder) {
           return {
             title: activeTab.selectedFolder,
-            subtitle: `資料夾檢視 · ${baseViewTracks.length} 首歌曲`,
+            subtitle: isEn
+              ? `Folder View · ${baseViewTracks.length} songs`
+              : `資料夾檢視 · ${baseViewTracks.length} 首歌曲`,
             backAction: () => setActiveTab({ kind: 'folders' }),
           };
         }
         return {
-          title: '依資料夾瀏覽',
-          subtitle: '仿照 Samsung Music，依原始資料夾快速切換音樂清單',
+          title: isEn ? 'Browse by Folder' : '依資料夾瀏覽',
+          subtitle: isEn
+            ? 'Browse your music organized by original folders'
+            : '仿照 Samsung Music，依原始資料夾快速切換音樂清單',
         };
       case 'artists':
         if (activeTab.selectedArtist) {
           return {
             title: activeTab.selectedArtist,
-            subtitle: `創作者專屬分類 · ${baseViewTracks.length} 首歌曲`,
+            subtitle: isEn
+              ? `Artist Collection · ${baseViewTracks.length} songs`
+              : `創作者專屬分類 · ${baseViewTracks.length} 首歌曲`,
             backAction: () => setActiveTab({ kind: 'artists' }),
           };
         }
         return {
-          title: '智慧分類：依創作者',
-          subtitle: '自動從音檔標籤與檔名規則提取歌手與演出者',
+          title: isEn ? 'Smart Categories: Artists' : '智慧分類：依創作者',
+          subtitle: isEn
+            ? 'Automatically extracted from audio tags and filenames'
+            : '自動從音檔標籤與檔名規則提取歌手與演出者',
         };
       case 'languages':
         if (activeTab.selectedLanguage) {
           return {
-            title: `${LANGUAGE_LABELS[activeTab.selectedLanguage]}歌曲`,
-            subtitle: `語言智慧分類 · ${baseViewTracks.length} 首歌曲`,
+            title: isEn
+              ? `${langLabel(activeTab.selectedLanguage)} Songs`
+              : `${LANGUAGE_LABELS[activeTab.selectedLanguage]}歌曲`,
+            subtitle: isEn
+              ? `Language Category · ${baseViewTracks.length} songs`
+              : `語言智慧分類 · ${baseViewTracks.length} 首歌曲`,
             backAction: () => setActiveTab({ kind: 'languages' }),
           };
         }
         return {
-          title: '智慧分類：依語言',
-          subtitle: 'AI 標註＋自動辨識：華語、台語、粵語、英語、日語、韓語、其他語言與無人聲',
+          title: isEn ? 'Smart Categories: Languages' : '智慧分類：依語言',
+          subtitle: isEn
+            ? 'AI-tagged + auto-detected: Mandarin, Taiwanese, Cantonese, English, Japanese, Korean, Other & Instrumental'
+            : 'AI 標註＋自動辨識：華語、台語、粵語、英語、日語、韓語、其他語言與無人聲',
         };
       case 'genres': {
         const g = activeTab.selectedGenre;
         if (g) {
           return {
-            title: g === 'uncertain' ? '待確認風格的歌曲' : `${GENRE_EMOJI[g]} ${GENRE_LABELS[g]}`,
-            subtitle: `風格智慧分類 · ${baseViewTracks.length} 首歌曲（一首歌可屬於多個風格）`,
+            title:
+              g === 'uncertain'
+                ? isEn
+                  ? 'Uncertain Genre Tracks'
+                  : '待確認風格的歌曲'
+                : `${GENRE_EMOJI[g]} ${isEn ? genreLabel(g) : GENRE_LABELS[g]}`,
+            subtitle: isEn
+              ? `Genre Category · ${baseViewTracks.length} songs (a song can have multiple genres)`
+              : `風格智慧分類 · ${baseViewTracks.length} 首歌曲（一首歌可屬於多個風格）`,
             backAction: () => setActiveTab({ kind: 'genres' }),
           };
         }
         return {
-          title: '智慧分類：依風格',
-          subtitle: 'AI 逐首閱讀歌名、歌手與歌詞標註：流行、古風、DJ、純音樂、遊戲配樂…',
+          title: isEn ? 'Smart Categories: Genres' : '智慧分類：依風格',
+          subtitle: isEn
+            ? 'AI-classified by title, artist & lyrics: Pop, Chinese Style, DJ, Instrumental, Game OST...'
+            : 'AI 逐首閱讀歌名、歌手與歌詞標註：流行、古風、DJ、純音樂、遊戲配樂…',
         };
       }
       case 'insights':
         return {
-          title: '曲庫分析',
-          subtitle: `語言、風格、歌詞與 AI 標註統計 · ${tracks.length} 首歌曲`,
+          title: isEn ? 'Library Insights' : '曲庫分析',
+          subtitle: isEn
+            ? `Languages, genres, lyrics & AI tagging stats · ${tracks.length} songs`
+            : `語言、風格、歌詞與 AI 標註統計 · ${tracks.length} 首歌曲`,
         };
       case 'playlist':
         return {
-          title: activePlaylist?.name ?? '自訂歌單',
+          title: activePlaylist?.name ?? (isEn ? 'Custom Playlist' : '自訂歌單'),
           subtitle:
             activePlaylist?.description ||
-            `自訂順序歌單 · ${baseViewTracks.length} 首歌曲（按住手把拖曳或點「⋮」調整順序）`,
+            (isEn
+              ? `Custom Playlist · ${baseViewTracks.length} songs (drag handle or tap "⋮" to reorder)`
+              : `自訂順序歌單 · ${baseViewTracks.length} 首歌曲（按住手把拖曳或點「⋮」調整順序）`),
         };
     }
-  }, [activePlaylist, activeTab, baseViewTracks.length, storageMode, tracks.length]);
+  }, [activePlaylist, activeTab, baseViewTracks.length, genreLabel, langLabel, locale, storageMode, tracks.length]);
 
   const isShowingCategoryCards =
     (activeTab.kind === 'artists' && !activeTab.selectedArtist) ||
@@ -1449,20 +1490,20 @@ export const App: React.FC = () => {
               余音 Echo <span className="version-tag">{APP_VERSION}</span>
             </div>
             <div className="brand-tag">
-              {storageMode === 'remote' ? '方案 A・雲端主機串流' : '個人專屬離線音樂播放器'}
+              {storageMode === 'remote' ? t('方案 A・雲端主機串流') : t('個人專屬離線音樂播放器')}
             </div>
           </div>
         </div>
 
         <nav className="sidebar-nav">
-          <div className="nav-section-label">音樂庫</div>
+          <div className="nav-section-label">{t('音樂庫')}</div>
           <button
             type="button"
             className={`nav-item ${activeTab.kind === 'all' ? 'is-active' : ''}`}
             onClick={() => switchTab({ kind: 'all' })}
           >
             <Music2 size={18} />
-            <span>全部歌曲</span>
+            <span>{t('全部歌曲')}</span>
             <span className="nav-count">{tracks.length}</span>
           </button>
 
@@ -1472,7 +1513,7 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'favorites' })}
           >
             <Heart size={18} />
-            <span>我的最愛</span>
+            <span>{t('我的最愛')}</span>
             <span className="nav-count">{tracks.filter((t) => t.isFavorite).length}</span>
           </button>
 
@@ -1482,7 +1523,7 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'recent' })}
           >
             <Clock size={18} />
-            <span>最近播放</span>
+            <span>{t('最近播放')}</span>
           </button>
 
           <button
@@ -1491,12 +1532,12 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'mostPlayed' })}
           >
             <Flame size={18} />
-            <span>最常播放</span>
+            <span>{t('最常播放')}</span>
           </button>
 
           <div className="nav-section-label">
             <Sparkles size={13} />
-            智慧分類與資料夾
+            {t('智慧分類與資料夾')}
           </div>
           <button
             type="button"
@@ -1504,7 +1545,7 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'artists' })}
           >
             <User size={18} />
-            <span>依創作者分類</span>
+            <span>{t('依創作者分類')}</span>
           </button>
 
           <button
@@ -1513,7 +1554,7 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'languages' })}
           >
             <Globe size={18} />
-            <span>依語言分類</span>
+            <span>{t('依語言分類')}</span>
           </button>
 
           <button
@@ -1522,7 +1563,7 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'genres' })}
           >
             <Tags size={18} />
-            <span>依風格分類</span>
+            <span>{t('依風格分類')}</span>
           </button>
 
           <button
@@ -1531,7 +1572,7 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'insights' })}
           >
             <BarChart3 size={18} />
-            <span>曲庫分析</span>
+            <span>{t('曲庫分析')}</span>
           </button>
 
           <button
@@ -1540,11 +1581,11 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'folders' })}
           >
             <Folder size={18} />
-            <span>依資料夾瀏覽</span>
+            <span>{t('依資料夾瀏覽')}</span>
           </button>
 
           <div className="nav-section-header">
-            <span className="nav-section-label">自訂順序歌單</span>
+            <span className="nav-section-label">{t('自訂順序歌單')}</span>
             <button
               type="button"
               className="icon-btn icon-btn--sm"
@@ -1552,8 +1593,8 @@ export const App: React.FC = () => {
                 setRenamingPlaylist(null);
                 setPlaylistModalOpen(true);
               }}
-              aria-label="建立新歌單"
-              title="建立新歌單"
+              aria-label={t('建立新歌單')}
+              title={t('建立新歌單')}
             >
               <Plus size={16} />
             </button>
@@ -1561,7 +1602,7 @@ export const App: React.FC = () => {
 
           <div className="sidebar-playlists">
             {playlists.length === 0 ? (
-              <p className="sidebar-empty-hint">點擊右上「＋」建立可自由拖曳順序的個人歌單</p>
+              <p className="sidebar-empty-hint">{t('點擊右上「＋」建立可自由拖曳順序的個人歌單')}</p>
             ) : (
               playlists.map((pl) => (
                 <button
@@ -1584,25 +1625,37 @@ export const App: React.FC = () => {
         </nav>
 
         <div className="sidebar-footer">
-          <div className="sidebar-theme-dots" role="group" aria-label="快速切換主題風格">
-            {(
-              [
-                { id: 'daylight', label: '晨光純白', color: '#4f46e5' },
-                { id: 'cream', label: '暖陽奶茶', color: '#c26a3b' },
-                { id: 'matcha', label: '清新薄荷', color: '#0d9488' },
-                { id: 'sakura', label: '櫻花柔粉', color: '#e11d74' },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`theme-dot-btn ${themeMode === t.id ? 'is-active' : ''}`}
-                style={{ '--dot-color': t.color } as React.CSSProperties}
-                onClick={() => setThemeMode(t.id)}
-                title={`切換主題：${t.label}`}
-                aria-label={`切換主題：${t.label}`}
-              />
-            ))}
+          <div className="sidebar-theme-row">
+            <div className="sidebar-theme-dots" role="group" aria-label={t('主題、串流與設定')}>
+              {(
+                [
+                  { id: 'daylight', label: '晨光純白', color: '#4f46e5' },
+                  { id: 'cream', label: '暖陽奶茶', color: '#c26a3b' },
+                  { id: 'matcha', label: '清新薄荷', color: '#0d9488' },
+                  { id: 'sakura', label: '櫻花柔粉', color: '#e11d74' },
+                ] as const
+              ).map((themeOpt) => (
+                <button
+                  key={themeOpt.id}
+                  type="button"
+                  className={`theme-dot-btn ${themeMode === themeOpt.id ? 'is-active' : ''}`}
+                  style={{ '--dot-color': themeOpt.color } as React.CSSProperties}
+                  onClick={() => setThemeMode(themeOpt.id)}
+                  title={t(themeOpt.label)}
+                  aria-label={t(themeOpt.label)}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              className="lang-toggle-btn"
+              onClick={toggleLocale}
+              title={locale === 'zh' ? 'Switch to English' : '切換為繁體中文'}
+              aria-label={locale === 'zh' ? 'Switch to English' : '切換為繁體中文'}
+            >
+              <Globe size={13} />
+              <span>{locale === 'zh' ? 'EN' : '中文'}</span>
+            </button>
           </div>
           {installPromptEvent && (
             <button
@@ -1614,7 +1667,7 @@ export const App: React.FC = () => {
               }}
             >
               <Download size={16} />
-              安裝為獨立離線 App
+              {t('安裝為獨立離線 App')}
             </button>
           )}
           <button
@@ -1623,7 +1676,7 @@ export const App: React.FC = () => {
             onClick={() => setSettingsOpen(true)}
           >
             <Settings size={16} />
-            主題、串流與設定 ({APP_VERSION})
+            {t('主題、串流與設定')} ({APP_VERSION})
           </button>
         </div>
       </aside>
@@ -1635,10 +1688,10 @@ export const App: React.FC = () => {
             <Search size={16} className="search-icon" />
             <input
               type="search"
-              placeholder="搜尋歌名、創作者、語言、風格..."
+              placeholder={t('搜尋歌名、創作者、語言、風格...')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="搜尋音樂庫"
+              aria-label={t('搜尋音樂庫')}
             />
           </div>
 
@@ -1651,7 +1704,7 @@ export const App: React.FC = () => {
                   onClick={() => setBulkImportModalOpen(true)}
                 >
                   <Plus size={17} />
-                  <span>匯入音樂</span>
+                  <span>{t('匯入音樂')}</span>
                 </button>
 
                 {hasNativeDirPicker && (
@@ -1659,10 +1712,10 @@ export const App: React.FC = () => {
                     type="button"
                     className="btn btn-secondary desktop-only"
                     onClick={() => void handlePickNativeDirectory()}
-                    title="千首歌曲 1 秒免複製匯入"
+                    title={t('千首歌曲 1 秒免複製匯入')}
                   >
                     <FolderOpen size={17} />
-                    <span>綁定資料夾</span>
+                    <span>{t('綁定資料夾')}</span>
                   </button>
                 )}
               </>
@@ -1670,10 +1723,21 @@ export const App: React.FC = () => {
 
             <button
               type="button"
+              className="lang-toggle-btn mobile-only"
+              onClick={toggleLocale}
+              title={locale === 'zh' ? 'Switch to English' : '切換為繁體中文'}
+              aria-label={locale === 'zh' ? 'Switch to English' : '切換為繁體中文'}
+            >
+              <Globe size={14} />
+              <span>{locale === 'zh' ? 'EN' : '中'}</span>
+            </button>
+
+            <button
+              type="button"
               className="icon-btn mobile-only"
               onClick={() => setSettingsOpen(true)}
-              aria-label="主題與系統設定"
-              title={`余音 Echo ${APP_VERSION}`}
+              aria-label={t('主題與系統設定')}
+              title={`${t('余音 Echo')} ${APP_VERSION}`}
             >
               <Settings size={19} />
             </button>
@@ -1689,7 +1753,7 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'favorites' })}
           >
             <Heart size={13} />
-            最愛 ({tracks.filter((t) => t.isFavorite).length})
+            {t('最愛')} ({tracks.filter((tr) => tr.isFavorite).length})
           </button>
           <button
             type="button"
@@ -1697,7 +1761,7 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'folders' })}
           >
             <Folder size={13} />
-            資料夾
+            {t('資料夾')}
           </button>
           <button
             type="button"
@@ -1705,7 +1769,7 @@ export const App: React.FC = () => {
             onClick={() => switchTab({ kind: 'recent' })}
           >
             <Clock size={13} />
-            最近
+            {t('最近')}
           </button>
           {playlists.map((pl) => (
             <button
@@ -1731,13 +1795,13 @@ export const App: React.FC = () => {
             }}
           >
             <Plus size={13} />
-            新歌單
+            {t('新歌單')}
           </button>
         </div>
 
         {needsRootPermission && repository.mode === 'local' && (
           <div className="import-banner access-restore-banner" role="status">
-            <span>重新開啟 App 後需要再次允許讀取音樂資料夾</span>
+            <span>{t('重新開啟 App 後需要再次允許讀取音樂資料夾')}</span>
             <button
               type="button"
               className="btn btn-primary btn-sm-mobile"
@@ -1745,7 +1809,7 @@ export const App: React.FC = () => {
               disabled={isRestoringAccess}
             >
               <FolderOpen size={15} />
-              點一下恢復音樂庫存取
+              {t('點一下恢復音樂庫存取')}
             </button>
           </div>
         )}
@@ -1780,7 +1844,7 @@ export const App: React.FC = () => {
                   onClick={viewHeaderInfo.backAction}
                 >
                   <ArrowLeft size={16} />
-                  返回分類總覽
+                  {t('返回分類總覽')}
                 </button>
               )}
               <div className="view-title-row">
@@ -1794,8 +1858,8 @@ export const App: React.FC = () => {
                         setRenamingPlaylist(activePlaylist);
                         setPlaylistModalOpen(true);
                       }}
-                      aria-label="重新命名歌單"
-                      title="重新命名歌單"
+                      aria-label={t('重新命名歌單')}
+                      title={t('重新命名歌單')}
                     >
                       <Edit3 size={16} />
                     </button>
@@ -1803,8 +1867,8 @@ export const App: React.FC = () => {
                       type="button"
                       className="icon-btn icon-btn--sm danger-hover"
                       onClick={() => void handleDeletePlaylist(activePlaylist)}
-                      aria-label="刪除此歌單"
-                      title="刪除此歌單"
+                      aria-label={t('刪除此歌單')}
+                      title={t('刪除此歌單')}
                     >
                       <Trash2 size={16} />
                     </button>
@@ -1822,19 +1886,19 @@ export const App: React.FC = () => {
                   onClick={() =>
                     player.playTrackFromList(
                       displayedTracks[0].id,
-                      displayedTracks.map((t) => t.id)
+                      displayedTracks.map((tr) => tr.id)
                     )
                   }
                 >
                   <Play size={16} className="play-offset" />
-                  播放全部
+                  {t('播放全部')}
                 </button>
 
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm-mobile"
                   onClick={() => {
-                    const ids = displayedTracks.map((t) => t.id);
+                    const ids = displayedTracks.map((tr) => tr.id);
                     const shuffled = buildShuffledOrder(ids);
                     if (!player.isShuffle) {
                       player.toggleShuffle();
@@ -1843,7 +1907,7 @@ export const App: React.FC = () => {
                   }}
                 >
                   <Shuffle size={16} />
-                  隨機播放
+                  {t('隨機播放')}
                 </button>
               </div>
             )}
@@ -1852,7 +1916,9 @@ export const App: React.FC = () => {
           {/* 批次多選操作工具列 */}
           {isSelectionMode && (
             <div className="bulk-select-bar">
-              <span className="bulk-select-count">已選取 {selectedTrackIds.size} 首</span>
+              <span className="bulk-select-count">
+                {locale === 'en' ? `${selectedTrackIds.size} selected` : `已選取 ${selectedTrackIds.size} 首`}
+              </span>
               <div className="bulk-select-actions">
                 <button
                   type="button"
@@ -1861,11 +1927,11 @@ export const App: React.FC = () => {
                     if (selectedTrackIds.size === displayedTracks.length) {
                       setSelectedTrackIds(new Set());
                     } else {
-                      setSelectedTrackIds(new Set(displayedTracks.map((t) => t.id)));
+                      setSelectedTrackIds(new Set(displayedTracks.map((tr) => tr.id)));
                     }
                   }}
                 >
-                  {selectedTrackIds.size === displayedTracks.length ? '取消全選' : '全選此頁'}
+                  {selectedTrackIds.size === displayedTracks.length ? t('取消全選') : t('全選此頁')}
                 </button>
 
                 <button
@@ -1875,7 +1941,7 @@ export const App: React.FC = () => {
                   onClick={() => setBulkAddTrackIds(Array.from(selectedTrackIds))}
                 >
                   <ListPlus size={14} />
-                  加入歌單
+                  {t('加入歌單')}
                 </button>
 
                 <button
@@ -1885,7 +1951,7 @@ export const App: React.FC = () => {
                   onClick={() => void handleBulkFavoriteSelected()}
                 >
                   <Heart size={14} />
-                  批次最愛
+                  {t('批次最愛')}
                 </button>
 
                 <button
@@ -1895,7 +1961,7 @@ export const App: React.FC = () => {
                   onClick={() => setIsBatchTagOpen(true)}
                 >
                   <Tags size={14} />
-                  設定風格
+                  {t('設定風格')}
                 </button>
 
                 <button
@@ -1907,11 +1973,15 @@ export const App: React.FC = () => {
                     player.enqueueTracks(ids);
                     setIsSelectionMode(false);
                     setSelectedTrackIds(new Set());
-                    showToast(`已將 ${ids.length} 首歌曲加入待播佇列`);
+                    showToast(
+                      locale === 'en'
+                        ? `Added ${ids.length} songs to Up Next queue`
+                        : `已將 ${ids.length} 首歌曲加入待播佇列`
+                    );
                   }}
                 >
                   <ListEnd size={14} />
-                  加入待播
+                  {t('加入待播')}
                 </button>
 
                 <button
@@ -1921,7 +1991,7 @@ export const App: React.FC = () => {
                     setIsSelectionMode(false);
                     setSelectedTrackIds(new Set());
                   }}
-                  aria-label="結束多選模式"
+                  aria-label={t('結束多選模式')}
                 >
                   <X size={16} />
                 </button>
@@ -1951,17 +2021,17 @@ export const App: React.FC = () => {
                 title={isSortToolbarOpen ? '收起排序與顯示選項' : '展開排序與顯示選項'}
               >
                 <SlidersHorizontal size={15} />
-                <span className="sort-toolbar-toggle-label">排序與顯示</span>
+                <span className="sort-toolbar-toggle-label">{t('排序與顯示')}</span>
                 <span className="sort-toolbar-summary">
-                  {SORT_FIELD_SHORT_LABELS[sortField]}・{sortOrder === 'asc' ? '正序' : '倒序'}
-                  {isSelectionMode ? '・多選中' : ''}
+                  {t(SORT_FIELD_SHORT_LABELS[sortField])}・{sortOrder === 'asc' ? t('正序') : t('倒序')}
+                  {isSelectionMode ? `・${t('多選中')}` : ''}
                 </span>
                 <ChevronDown size={16} className="sort-toolbar-chevron" />
               </button>
               {isSortToolbarOpen && (
               <div className="sort-controls" id="sort-controls-panel">
                 <label htmlFor="sort-select" className="sort-label">
-                  排序：
+                  {t('排序：')}
                 </label>
                 <select
                   id="sort-select"
@@ -1970,14 +2040,14 @@ export const App: React.FC = () => {
                   onChange={(e) => setSortField(e.target.value as SortField)}
                 >
                   {activeTab.kind === 'playlist' && (
-                    <option value="custom">自訂歌單順序（拖曳調序）</option>
+                    <option value="custom">{t('自訂歌單順序（拖曳調序）')}</option>
                   )}
-                  <option value="title">檔案／歌曲名稱</option>
-                  <option value="fileDate">檔案建立／修改日期</option>
-                  <option value="artist">創作者（歌手）</option>
-                  <option value="language">語言分類</option>
-                  <option value="addedAt">加入曲庫時間</option>
-                  <option value="playCount">個人播放次數</option>
+                  <option value="title">{t('檔案／歌曲名稱')}</option>
+                  <option value="fileDate">{t('檔案建立／修改日期')}</option>
+                  <option value="artist">{t('創作者（歌手）')}</option>
+                  <option value="language">{t('語言分類')}</option>
+                  <option value="addedAt">{t('加入曲庫時間')}</option>
+                  <option value="playCount">{t('個人播放次數')}</option>
                 </select>
 
                 <button
@@ -1986,14 +2056,9 @@ export const App: React.FC = () => {
                   onClick={() =>
                     setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
                   }
-                  title={
-                    sortOrder === 'asc'
-                      ? '目前為升冪排序，點擊切換降冪'
-                      : '目前為降冪排序，點擊切換升冪'
-                  }
                 >
                   {sortOrder === 'asc' ? <ArrowDownAZ size={16} /> : <ArrowUpAZ size={16} />}
-                  <span>{sortOrder === 'asc' ? '正序' : '倒序'}</span>
+                  <span>{sortOrder === 'asc' ? t('正序') : t('倒序')}</span>
                 </button>
 
                 <button
@@ -2003,13 +2068,12 @@ export const App: React.FC = () => {
                     setIsSelectionMode((prev) => !prev);
                     setSelectedTrackIds(new Set());
                   }}
-                  title="批次勾選多首歌曲加入歌單、最愛或待播佇列"
                 >
                   <CheckSquare size={15} />
-                  <span>{isSelectionMode ? '退出多選' : '多選'}</span>
+                  <span>{isSelectionMode ? t('退出多選') : t('多選')}</span>
                 </button>
 
-                <div className="density-segmented" role="group" aria-label="清單顯示密度">
+                <div className="density-segmented" role="group" aria-label={t('排序與顯示')}>
                   {(
                     [
                       { id: 'compact', label: '緊湊' },
@@ -2024,7 +2088,7 @@ export const App: React.FC = () => {
                       onClick={() => setListDensity(opt.id)}
                       aria-pressed={listDensity === opt.id}
                     >
-                      {opt.label}
+                      {t(opt.label)}
                     </button>
                   ))}
                 </div>
@@ -2033,7 +2097,9 @@ export const App: React.FC = () => {
 
               {dateSyncProgress ? (
                 <span className="sync-date-pill">
-                  正在同步真實檔案日期 ({dateSyncProgress.done} / {dateSyncProgress.total})...
+                  {locale === 'en'
+                    ? `Syncing file dates (${dateSyncProgress.done} / ${dateSyncProgress.total})...`
+                    : `正在同步真實檔案日期 (${dateSyncProgress.done} / ${dateSyncProgress.total})...`}
                 </span>
               ) : (
                 (needsDateSyncPermission || unsyncedDateCount > 0) &&
@@ -2042,10 +2108,13 @@ export const App: React.FC = () => {
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => void triggerRealFileDateSync(true)}
-                    title="讀取資料夾內所有歌曲的真實修改日期（不複製檔案）"
                   >
                     <RefreshCw size={14} />
-                    <span>同步真實日期 ({unsyncedDateCount})</span>
+                    <span>
+                      {locale === 'en'
+                        ? `Sync File Dates (${unsyncedDateCount})`
+                        : `同步真實日期 (${unsyncedDateCount})`}
+                    </span>
                   </button>
                 )
               )}
@@ -2055,10 +2124,9 @@ export const App: React.FC = () => {
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => void handleDeduplicateLibrary()}
-                  title="掃描並合併重複匯入的歌曲（保留 Remix/Live 與自訂歌單順序）"
                 >
                   <Sparkles size={15} />
-                  <span>清理重複</span>
+                  <span>{t('清理重複')}</span>
                 </button>
               )}
 
@@ -2076,7 +2144,7 @@ export const App: React.FC = () => {
                   className="btn btn-secondary btn-sm"
                   onClick={() => void handleApplyCurrentSortToPlaylist()}
                 >
-                  套用此排序作為歌單新順序
+                  {t('套用此排序作為歌單新順序')}
                 </button>
               )}
             </div>
@@ -2084,7 +2152,7 @@ export const App: React.FC = () => {
 
           {isLoading ? (
             <div className="empty-state">
-              <p>正在載入音樂庫...</p>
+              <p>{t('正在載入音樂庫...')}</p>
             </div>
           ) : tracks.length === 0 ? (
             <div className="empty-state">
@@ -2283,14 +2351,14 @@ export const App: React.FC = () => {
         onSelectArtist={(artist) => switchTab({ kind: 'artists', selectedArtist: artist })}
       />
 
-      <nav className="mobile-bottom-nav mobile-only" aria-label="行動版主導覽">
+      <nav className="mobile-bottom-nav mobile-only" aria-label={t('音樂庫')}>
         <button
           type="button"
           className={`mobile-nav-btn ${activeTab.kind === 'all' ? 'is-active' : ''}`}
           onClick={() => switchTab({ kind: 'all' })}
         >
           <Music2 size={19} />
-          <span>全部音樂</span>
+          <span>{t('歌曲')}</span>
         </button>
         <button
           type="button"
@@ -2298,7 +2366,7 @@ export const App: React.FC = () => {
           onClick={() => switchTab({ kind: 'artists' })}
         >
           <User size={19} />
-          <span>創作者</span>
+          <span>{t('創作者')}</span>
         </button>
         <button
           type="button"
@@ -2312,7 +2380,7 @@ export const App: React.FC = () => {
           onClick={() => switchTab({ kind: 'languages' })}
         >
           <Tags size={19} />
-          <span>語言／風格</span>
+          <span>{locale === 'en' ? 'Lang / Genre' : '語言／風格'}</span>
         </button>
         <button
           type="button"
@@ -2327,7 +2395,7 @@ export const App: React.FC = () => {
           }}
         >
           <ListMusic size={19} />
-          <span>自訂歌單</span>
+          <span>{t('歌單')}</span>
         </button>
       </nav>
 

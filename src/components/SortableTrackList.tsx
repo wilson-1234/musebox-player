@@ -33,14 +33,13 @@ import {
 } from 'lucide-react';
 import {
   GENRE_EMOJI,
-  GENRE_LABELS,
   LANGUAGE_BADGE_COLORS,
-  LANGUAGE_LABELS,
   ListDensity,
   Track,
 } from '../types/music';
 import { formatDate } from '../utils/formatters';
 import { getLyricsKind, type LyricsKind } from '../utils/lrcParser';
+import { useI18n } from '../utils/i18n';
 
 const LYRICS_KIND_INFO: Record<LyricsKind, { label: string; title: string }> = {
   synced: { label: '動態', title: '動態歌詞（有時間軸，會跟著唱亮起）' },
@@ -117,6 +116,7 @@ const SortableTrackRow: React.FC<RowProps> = ({
   onRemoveTrack,
   onOpenMobileMenu,
 }) => {
+  const { locale, t, langLabel, genreLabel } = useI18n();
   const {
     attributes,
     listeners,
@@ -190,35 +190,35 @@ const SortableTrackRow: React.FC<RowProps> = ({
                 const instrumental =
                   track.language === 'instrumental' || track.genres?.some((g) => g === 'pure');
                 return instrumental ? null : (
-                  <span className="lyrics-badge lyrics-badge--none" title="這首沒有歌詞" aria-label="這首沒有歌詞" role="img">
-                    <span className="lyrics-badge-text">無詞</span>
+                  <span className="lyrics-badge lyrics-badge--none" title={locale === 'en' ? 'No lyrics' : '這首沒有歌詞'} aria-label={locale === 'en' ? 'No lyrics' : '這首沒有歌詞'} role="img">
+                    <span className="lyrics-badge-text">{locale === 'en' ? 'No LRC' : '無詞'}</span>
                   </span>
                 );
               }
               const info = LYRICS_KIND_INFO[kind];
               return (
-                <span className={`lyrics-badge lyrics-badge--${kind}`} title={info.title} aria-label={info.title} role="img">
+                <span className={`lyrics-badge lyrics-badge--${kind}`} title={t(info.title)} aria-label={t(info.title)} role="img">
                   <MicVocal size={11} strokeWidth={2.4} aria-hidden="true" />
-                  <span className="lyrics-badge-text">{info.label}</span>
+                  <span className="lyrics-badge-text">{t(info.label)}</span>
                 </span>
               );
             })()}
             <span className={`lang-badge ${LANGUAGE_BADGE_COLORS[track.language]}`}>
-              {LANGUAGE_LABELS[track.language]}
+              {langLabel(track.language)}
             </span>
             {/* v1.23：風格標籤（最多顯示 2 個，AI 不確定的加「?」） */}
             {track.genres?.slice(0, 2).map((g) => (
               <span
                 key={g}
                 className={`genre-badge genre-${g}${track.tagUncertain ? ' is-uncertain' : ''}`}
-                title={`風格：${track.genres!.map((x) => GENRE_LABELS[x]).join('、')}${
-                  track.tagUncertain ? '（AI 不確定）' : ''
+                title={`${locale === 'en' ? 'Genre: ' : '風格：'}${track.genres!.map((x) => genreLabel(x)).join(locale === 'en' ? ', ' : '、')}${
+                  track.tagUncertain ? (locale === 'en' ? ' (AI uncertain)' : '（AI 不確定）') : ''
                 }`}
               >
                 <span className="genre-badge-emoji" aria-hidden="true">
                   {GENRE_EMOJI[g]}
                 </span>
-                <span className="genre-badge-text">{GENRE_LABELS[g]}</span>
+                <span className="genre-badge-text">{genreLabel(g)}</span>
               </span>
             ))}
           </div>
@@ -483,6 +483,7 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
   const menuTrackIndex = menuTrackId ? tracks.findIndex((t) => t.id === menuTrackId) : -1;
   const menuTrack = menuTrackIndex >= 0 ? tracks[menuTrackIndex] : null;
 
+  const { locale, t, langLabel, genreLabel } = useI18n();
   const effectiveReorder = allowCustomReorder && !isSelectionMode;
 
   return (
@@ -491,9 +492,9 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
     >
       <div className="track-list-header">
         {(effectiveReorder || isSelectionMode) && <div className="track-col-leading" />}
-        <div className="track-col-main">歌曲名稱 / 創作者 / 語言</div>
-        <div className="track-col-date">檔案日期</div>
-        <div className="track-col-actions">操作</div>
+        <div className="track-col-main">{t('歌曲名稱 / 創作者 / 語言')}</div>
+        <div className="track-col-date">{t('檔案日期')}</div>
+        <div className="track-col-actions">{t('操作')}</div>
       </div>
 
       <DndContext
@@ -568,14 +569,16 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
         {menuTrack && (
           <div className="action-sheet-list">
             <p className="action-sheet-sub">
-              {menuTrack.artist} · {LANGUAGE_LABELS[menuTrack.language]}
+              {menuTrack.artist} · {langLabel(menuTrack.language)}
               {menuTrack.genres?.length
-                ? ` · ${menuTrack.genres.map((g) => GENRE_LABELS[g]).join('、')}`
+                ? ` · ${menuTrack.genres.map((g) => genreLabel(g)).join(locale === 'en' ? ', ' : '、')}`
                 : ''}{' '}
-              · 檔案日期{' '}
+              · {t('檔案日期')}{' '}
               {menuTrack.fileDateSynced && menuTrack.fileDate > 0
                 ? formatDate(menuTrack.fileDate)
-                : '待同步'}
+                : locale === 'en'
+                  ? 'Pending'
+                  : '待同步'}
             </p>
 
             {onPlayNext && (

@@ -4,6 +4,7 @@ import { Track } from '../types/music';
 import { parseLrcLyrics } from '../utils/lrcParser';
 import { ModalDialog } from './ModalDialog';
 import { SyncedLyricsView } from './SyncedLyricsView';
+import { useI18n } from '../utils/i18n';
 
 interface LyricsModalProps {
   isOpen: boolean;
@@ -20,22 +21,25 @@ interface LyricsModalProps {
 export const LyricsPackImportButton: React.FC<{ onImport: (file: File) => void; className?: string }> = ({
   onImport,
   className = 'btn btn-secondary btn-sm file-label-btn',
-}) => (
-  <label className={className} title="一次匯入全部歌曲的同名歌詞（echo-lyrics-pack.json）">
-    <PackageOpen size={14} />
-    匯入歌詞包
-    <input
-      type="file"
-      accept=".json,application/json"
-      className="sr-only-file-input"
-      onChange={(e) => {
-        const f = e.target.files?.[0];
-        if (f) onImport(f);
-        e.currentTarget.value = '';
-      }}
-    />
-  </label>
-);
+}) => {
+  const { t } = useI18n();
+  return (
+    <label className={className} title={t('匯入歌詞包')}>
+      <PackageOpen size={14} />
+      {t('匯入歌詞包')}
+      <input
+        type="file"
+        accept=".json,application/json"
+        className="sr-only-file-input"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onImport(f);
+          e.currentTarget.value = '';
+        }}
+      />
+    </label>
+  );
+};
 
 export const LyricsModal: React.FC<LyricsModalProps> = ({
   isOpen,
@@ -46,6 +50,7 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({
   onSaveLyrics,
   onImportLyricsPack,
 }) => {
+  const { t } = useI18n();
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState('');
 
@@ -70,7 +75,7 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({
     <ModalDialog
       isOpen={isOpen && Boolean(track)}
       onClose={onClose}
-      title={track ? `動態歌詞 — ${track.title}` : '動態歌詞'}
+      title={track ? `${t('動態歌詞')} — ${track.title}` : t('動態歌詞')}
       maxWidth="34rem"
     >
       {track && (
@@ -80,7 +85,7 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({
             <div className="lyrics-toolbar-btns">
               <label className="btn btn-secondary btn-sm file-label-btn">
                 <Upload size={14} />
-                匯入 .lrc / .txt
+                {t('匯入 .lrc / .txt')}
                 <input
                   type="file"
                   accept=".lrc,.txt,text/plain"

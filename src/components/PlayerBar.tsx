@@ -20,8 +20,9 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { AbLoopState, SleepTimerMode } from '../hooks/useAudioPlayer';
-import { LANGUAGE_BADGE_COLORS, LANGUAGE_LABELS, RepeatMode, Track } from '../types/music';
+import { LANGUAGE_BADGE_COLORS, RepeatMode, Track } from '../types/music';
 import { formatDuration } from '../utils/formatters';
+import { useI18n } from '../utils/i18n';
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
 import { LyricsPackImportButton } from './LyricsModal';
@@ -101,6 +102,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onOpenQueue,
   onSelectArtist,
 }) => {
+  const { t, langLabel } = useI18n();
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
   // v1.21：只在放大播放器顯示動態歌詞；迷你播放列維持精簡，方便切歌與暫停
   const lyricsText = currentTrack?.lyrics;
@@ -153,7 +155,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     <span
                       className={`lang-badge ${LANGUAGE_BADGE_COLORS[currentTrack.language]}`}
                     >
-                      {LANGUAGE_LABELS[currentTrack.language]}
+                      {langLabel(currentTrack.language)}
                     </span>
                   </div>
                   <button
@@ -170,8 +172,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 </>
               ) : (
                 <>
-                  <span className="player-title muted">尚未播放音樂</span>
-                  <span className="player-artist-sub">匯入本機音檔或載入範例曲目即可開始</span>
+                  <span className="player-title muted">{t('尚未播放音樂')}</span>
+                  <span className="player-artist-sub">{t('匯入本機音檔或載入範例曲目即可開始')}</span>
                 </>
               )}
             </div>
@@ -404,7 +406,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   <span
                     className={`lang-badge ${LANGUAGE_BADGE_COLORS[currentTrack.language]}`}
                   >
-                    {LANGUAGE_LABELS[currentTrack.language]}
+                    {langLabel(currentTrack.language)}
                   </span>
                 </p>
               </div>

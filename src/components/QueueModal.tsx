@@ -3,6 +3,7 @@ import { Play, Trash2, X } from 'lucide-react';
 import { Track } from '../types/music';
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
+import { useI18n } from '../utils/i18n';
 
 interface QueueModalProps {
   isOpen: boolean;
@@ -27,6 +28,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
   onRemoveFromQueue,
   onClearUpcoming,
 }) => {
+  const { locale, t } = useI18n();
   const [limit, setLimit] = useState(80);
   const trackMap = useMemo(() => new Map(allTracks.map((t) => [t.id, t])), [allTracks]);
 
@@ -46,13 +48,13 @@ export const QueueModal: React.FC<QueueModalProps> = ({
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
-      title={`待播佇列（接下來 ${upcoming.length} 首）`}
+      title={locale === 'en' ? `Up Next Queue (${upcoming.length})` : `待播佇列（接下來 ${upcoming.length} 首）`}
       maxWidth="32rem"
     >
       <div className="form-stack">
         {current && (
           <div>
-            <div className="queue-section-label">正在播放</div>
+            <div className="queue-section-label">{t('正在播放')}</div>
             <div className="queue-row is-current">
               <TrackCover track={current} size="sm" isPlaying={isPlaying} />
               <div className="queue-row-text">
@@ -65,7 +67,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
 
         <div>
           <div className="queue-header-row">
-            <span className="queue-section-label">接下來播放</span>
+            <span className="queue-section-label">{t('接下來播放')}</span>
             {upcoming.length > 0 && (
               <button
                 type="button"
@@ -73,7 +75,7 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                 onClick={onClearUpcoming}
               >
                 <Trash2 size={14} />
-                清空待播
+                {t('清空待播')}
               </button>
             )}
           </div>

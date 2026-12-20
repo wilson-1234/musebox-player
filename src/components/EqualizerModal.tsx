@@ -5,6 +5,7 @@ import { EQ_LABELS, EQ_PRESETS, EqPresetId, EqSettings } from '../utils/equalize
 import { formatDuration } from '../utils/formatters';
 import { AudioVisualizer } from './AudioVisualizer';
 import { ModalDialog } from './ModalDialog';
+import { useI18n } from '../utils/i18n';
 
 interface EqualizerModalProps {
   isOpen: boolean;
@@ -52,6 +53,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
   onCancelSleepTimer,
   ensureAudioGraphAttached,
 }) => {
+  const { t } = useI18n();
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
 
   useEffect(() => {
@@ -64,7 +66,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
-      title="音效等化器與進階播放工具"
+      title={t('音效等化器與進階播放工具')}
       maxWidth="36rem"
     >
       <div className="form-stack">
@@ -80,7 +82,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
           <div className="tool-section-header">
             <div className="tool-section-title">
               <Sliders size={16} className="accent-icon" />
-              <span>10 段圖形等化器（內建防爆音限幅）</span>
+              <span>{t('10 段圖形等化器（內建防爆音限幅）')}</span>
             </div>
             <label className="toggle-switch-label">
               <input
@@ -88,7 +90,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                 checked={eqSettings.enabled}
                 onChange={(e) => onSetEqEnabled(e.target.checked)}
               />
-              <span>{eqSettings.enabled ? '已開啟' : '已關閉'}</span>
+              <span>{eqSettings.enabled ? t('已開啟') : t('已關閉')}</span>
             </label>
           </div>
 
