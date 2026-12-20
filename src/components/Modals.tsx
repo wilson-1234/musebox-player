@@ -29,7 +29,7 @@ import {
 } from '../types/music';
 import { ModalDialog } from './ModalDialog';
 
-export const APP_VERSION = 'v1.32';
+export const APP_VERSION = 'v2.16';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
