@@ -654,6 +654,16 @@ export const App: React.FC = () => {
       } else {
         showToast('所選項目中未發現支援的音樂檔案（MP3/FLAC/WAV/M4A/OGG 或 .zip）');
       }
+      // v1.30：資料夾掃描後的失效曲目清理結果（接在匯入摘要之後顯示）
+      const c = result.cleanup;
+      if (c?.skippedTooMany) {
+        window.setTimeout(() => showToast('偵測到大量檔案找不到，已略過清理'), 4600);
+      } else if (c && c.removed > 0) {
+        window.setTimeout(
+          () => showToast(`🧹 已移除 ${c.removed} 首找不到檔案的失效曲目`),
+          4600
+        );
+      }
     },
     [showToast]
   );

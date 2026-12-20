@@ -28,6 +28,8 @@ export interface ImportResult {
   added: Track[];
   skipped: number;
   failed: number;
+  /** v1.30：資料夾掃描後的失效曲目清理結果 */
+  cleanup?: { removed: number; skippedTooMany?: boolean };
 }
 
 export interface IMusicRepository {
@@ -56,6 +58,9 @@ export interface IMusicRepository {
 
   /** v1.29：依改名對照表合併殘留的舊檔名曲目，回傳合併數量 */
   mergeRenamedGhostsFromMap?(): Promise<number>;
+
+  /** v1.30：復原上一次的失效曲目清理，回傳復原數量 */
+  restoreLastCleanup?(): Promise<number>;
 
   getTrackAudioUrl(trackId: string): Promise<string | null>;
 

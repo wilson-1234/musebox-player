@@ -354,42 +354,103 @@ export class LocalMusicRepository implements IMusicRepository {
     }
 
     // v1.29：完整掃描後，移除「檔案已不存在於已掃描資料夾」的失效曲目（播放必失敗）；歌單中的位置一併清掉
+    // v1.30：加上安全閥（掃描不完整、數量過多都不刪），並保留一次復原資料
+    let cleanup: ImportResult['cleanup'];
     if (rootDirHandle) {
       try {
-        await this.removeMissingFileTracks(sortedEntries.map((e) => e.relativePath));
+        cleanup = await this.removeMissingFileTracks(
+          rootDirHandle,
+          sortedEntries.map((e) => e.relativePath),
+          new Set(acceptedHandles.keys())
+        );
       } catch {
         // 清理失敗不影響匯入結果
       }
     }
 
-    return { added, skipped, failed };
+    return { added, skipped, failed, cleanup };
   }
 
-  /** 只處理「所在資料夾這次有被掃描到」的曲目，避免只掃描子資料夾時誤刪其他資料夾的歌 */
-  private async removeMissingFileTracks(scannedRels: string[]): Promise<number> {
+  /**
+   * 只處理「所在資料夾這次有被掃描到」的曲目，避免只掃描子資料夾時誤刪其他資料夾的歌。
+   * 安全閥：權限未授予、掃描到的檔案少於 20 個、或掃描結果不到該資料夾範圍內曲目的一半時完全不刪；
+   * 要刪的超過曲庫 15% 也不刪（回報 skippedTooMany）；刪除前把完整紀錄存到 localStorage 'echo_last_cleanup' 供復原。
+   */
+  private async removeMissingFileTracks(
+    rootDirHandle: FileSystemDirectoryHandle,
+    scannedRels: string[],
+    aliveIds: Set<string>
+  ): Promise<{ removed: number; skippedTooMany?: boolean }> {
+    const MIN_SCANNED = 20;
+    const MIN_FOUND_RATIO = 0.5;
+    const MAX_DELETE_RATIO = 0.15;
+
+    const perm = await (
+      rootDirHandle as unknown as { queryPermission?: (o: { mode: string }) => Promise<string> }
+    ).queryPermission?.({ mode: 'read' });
+    if (perm !== undefined && perm !== 'granted') return { removed: 0 };
+
     const dirOf = (rel: string) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
     const scanned = new Set(scannedRels);
+    if (scanned.size < MIN_SCANNED) return { removed: 0 };
     const scannedDirs = new Set(scannedRels.map(dirOf));
-    if (scanned.size === 0) return 0;
+
     const db = await this.getDb();
     const tracks = await db.getAll('tracks');
-    const dead: string[] = [];
+    const handleRecs = await db.getAll('audioHandles');
+    const handleRelById = new Map<string, string>();
+    for (const h of handleRecs) if (h.relativePath) handleRelById.set(h.id, h.relativePath);
+
+    let inScope = 0;
+    let found = 0;
+    const dead: Track[] = [];
     for (const t of tracks) {
       if (!t.id.startsWith('handle_')) continue;
       const rel = t.id.slice('handle_'.length);
-      if (!scanned.has(rel) && scannedDirs.has(dirOf(rel))) dead.push(t.id);
+      if (!scannedDirs.has(dirOf(rel))) continue;
+      inScope++;
+      // 這次有綁到檔案（含改名後沿用舊 id 的曲目），或控制代碼記錄的路徑有被掃描到，都算存在
+      const boundRel = handleRelById.get(t.id);
+      if (scanned.has(rel) || aliveIds.has(t.id) || (boundRel && scanned.has(boundRel))) {
+        found++;
+        continue;
+      }
+      dead.push(t);
     }
-    if (dead.length === 0) return 0;
-    const deadSet = new Set(dead);
+    if (dead.length === 0) return { removed: 0 };
+    // 掃描結果不到範圍內曲目的一半：多半是掃描失敗或不完整，絕不清理
+    if (found < inScope * MIN_FOUND_RATIO) return { removed: 0 };
+    if (dead.length > tracks.length * MAX_DELETE_RATIO) return { removed: 0, skippedTooMany: true };
+
+    const deadSet = new Set(dead.map((t) => t.id));
     const playlists = await db.getAll('playlists');
+    const touchedPlaylists = playlists.filter((pl) => pl.trackIds.some((id) => deadSet.has(id)));
+
+    // 一次復原：存不進去就不刪
+    try {
+      localStorage.setItem(
+        'echo_last_cleanup',
+        JSON.stringify({
+          at: Date.now(),
+          ids: [...deadSet],
+          tracks: dead,
+          handles: handleRecs
+            .filter((h) => deadSet.has(h.id))
+            .map((h) => ({ id: h.id, relativePath: h.relativePath })),
+          playlists: touchedPlaylists.map((pl) => ({ id: pl.id, trackIds: pl.trackIds })),
+        })
+      );
+    } catch {
+      return { removed: 0 };
+    }
+
     const tx = db.transaction(['tracks', 'audioBlobs', 'audioHandles', 'playlists'], 'readwrite');
-    for (const id of dead) {
+    for (const id of deadSet) {
       void tx.objectStore('tracks').delete(id);
       void tx.objectStore('audioBlobs').delete(id);
       void tx.objectStore('audioHandles').delete(id);
     }
-    for (const pl of playlists) {
-      if (!pl.trackIds.some((id) => deadSet.has(id))) continue;
+    for (const pl of touchedPlaylists) {
       void tx.objectStore('playlists').put({
         ...pl,
         trackIds: pl.trackIds.filter((id) => !deadSet.has(id)),
@@ -397,7 +458,27 @@ export class LocalMusicRepository implements IMusicRepository {
       });
     }
     await tx.done;
-    return dead.length;
+    return { removed: deadSet.size };
+  }
+
+  /** v1.30：復原上一次清理（曲目紀錄與歌單位置；檔案控制代碼需重新掃描資料夾才會接回） */
+  async restoreLastCleanup(): Promise<number> {
+    const raw = localStorage.getItem('echo_last_cleanup');
+    if (!raw) return 0;
+    const data = JSON.parse(raw) as {
+      tracks: Track[];
+      playlists: { id: string; trackIds: string[] }[];
+    };
+    const db = await this.getDb();
+    const tx = db.transaction(['tracks', 'playlists'], 'readwrite');
+    for (const t of data.tracks) void tx.objectStore('tracks').put(t);
+    for (const p of data.playlists) {
+      const pl = await tx.objectStore('playlists').get(p.id);
+      if (pl) void tx.objectStore('playlists').put({ ...pl, trackIds: p.trackIds, updatedAt: Date.now() });
+    }
+    await tx.done;
+    localStorage.removeItem('echo_last_cleanup');
+    return data.tracks.length;
   }
 
   /** 讀取 public/echo-renames.json 並合併改名殘留的幽靈曲目；回傳合併數量（給啟動時與各種匯入後呼叫） */
