@@ -185,7 +185,7 @@ export class LocalMusicRepository implements IMusicRepository {
     const existingTracks = await db.getAll('tracks');
     const dedupeMap = this.buildDedupeMap(existingTracks);
     // 改名對照（public/echo-renames.json：舊相對路徑 → 新相對路徑），讓改名後的檔案沿用舊曲目（收藏／歌單／播放紀錄）
-    const oldRelByNew = new Map<string, string>();
+    const oldRelsByNew = new Map<string, string[]>();
     let renameMap: Record<string, string> = {};
     try {
       const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
@@ -193,7 +193,11 @@ export class LocalMusicRepository implements IMusicRepository {
       if (res.ok) {
         const map = (await res.json()) as Record<string, string>;
         renameMap = map;
-        for (const [o, n] of Object.entries(map)) oldRelByNew.set(n, o);
+        for (const [o, n] of Object.entries(map)) {
+          const list = oldRelsByNew.get(n);
+          if (list) list.push(o);
+          else oldRelsByNew.set(n, [o]);
+        }
       }
     } catch {
       // 沒有對照檔就略過
@@ -219,8 +223,11 @@ export class LocalMusicRepository implements IMusicRepository {
 
       for (const item of chunk) {
         const candidateId = buildHandleTrackId(item.relativePath);
-        const oldRel = oldRelByNew.get(item.relativePath);
-        const renamedTrack = oldRel ? dedupeMap.get(buildHandleTrackId(oldRel)) : undefined;
+        let renamedTrack: Track | undefined;
+        for (const oldRel of oldRelsByNew.get(item.relativePath) ?? []) {
+          renamedTrack = dedupeMap.get(buildHandleTrackId(oldRel));
+          if (renamedTrack) break;
+        }
         const dup = renamedTrack ?? this.findExistingDuplicate(dedupeMap, candidateId, item.name);
 
         if (dup) {
@@ -346,7 +353,63 @@ export class LocalMusicRepository implements IMusicRepository {
       // 合併失敗不影響匯入結果
     }
 
+    // v1.29：完整掃描後，移除「檔案已不存在於已掃描資料夾」的失效曲目（播放必失敗）；歌單中的位置一併清掉
+    if (rootDirHandle) {
+      try {
+        await this.removeMissingFileTracks(sortedEntries.map((e) => e.relativePath));
+      } catch {
+        // 清理失敗不影響匯入結果
+      }
+    }
+
     return { added, skipped, failed };
+  }
+
+  /** 只處理「所在資料夾這次有被掃描到」的曲目，避免只掃描子資料夾時誤刪其他資料夾的歌 */
+  private async removeMissingFileTracks(scannedRels: string[]): Promise<number> {
+    const dirOf = (rel: string) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
+    const scanned = new Set(scannedRels);
+    const scannedDirs = new Set(scannedRels.map(dirOf));
+    if (scanned.size === 0) return 0;
+    const db = await this.getDb();
+    const tracks = await db.getAll('tracks');
+    const dead: string[] = [];
+    for (const t of tracks) {
+      if (!t.id.startsWith('handle_')) continue;
+      const rel = t.id.slice('handle_'.length);
+      if (!scanned.has(rel) && scannedDirs.has(dirOf(rel))) dead.push(t.id);
+    }
+    if (dead.length === 0) return 0;
+    const deadSet = new Set(dead);
+    const playlists = await db.getAll('playlists');
+    const tx = db.transaction(['tracks', 'audioBlobs', 'audioHandles', 'playlists'], 'readwrite');
+    for (const id of dead) {
+      void tx.objectStore('tracks').delete(id);
+      void tx.objectStore('audioBlobs').delete(id);
+      void tx.objectStore('audioHandles').delete(id);
+    }
+    for (const pl of playlists) {
+      if (!pl.trackIds.some((id) => deadSet.has(id))) continue;
+      void tx.objectStore('playlists').put({
+        ...pl,
+        trackIds: pl.trackIds.filter((id) => !deadSet.has(id)),
+        updatedAt: Date.now(),
+      });
+    }
+    await tx.done;
+    return dead.length;
+  }
+
+  /** 讀取 public/echo-renames.json 並合併改名殘留的幽靈曲目；回傳合併數量（給啟動時與各種匯入後呼叫） */
+  async mergeRenamedGhostsFromMap(): Promise<number> {
+    try {
+      const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
+      const res = await fetch(`${base}echo-renames.json`, { cache: 'no-cache' });
+      if (!res.ok) return 0;
+      return await this.mergeRenamedGhosts((await res.json()) as Record<string, string>);
+    } catch {
+      return 0;
+    }
   }
 
   /** 把「舊檔名曲目」合併進「改名後曲目」：保留收藏、播放次數、手動設定與歌單位置，然後刪除舊曲目 */
@@ -354,14 +417,11 @@ export class LocalMusicRepository implements IMusicRepository {
     const entries = Object.entries(renameMap);
     if (entries.length === 0) return 0;
     const baseOf = (rel: string) => (rel.split('/').pop() || rel).toLowerCase();
-    // 舊相對路徑 → 新相對路徑（精確比對）；只有在舊檔名於對照表中唯一時，才允許用檔名比對（給沒有路徑資訊的曲目）
-    const newRelByOldRel = new Map<string, string>();
-    const newRelByOldBase = new Map<string, string>();
-    const oldBaseCount = new Map<string, number>();
+    // 依「舊檔名」分組；比對時允許掃描根目錄不同（例如選了 Download 本身，或選了更上層資料夾）
+    const pairsByOldBase = new Map<string, [string, string][]>();
     for (const [o, n] of entries) {
-      newRelByOldRel.set(o, n);
-      oldBaseCount.set(baseOf(o), (oldBaseCount.get(baseOf(o)) || 0) + 1);
-      newRelByOldBase.set(baseOf(o), n);
+      const k = baseOf(o);
+      pairsByOldBase.set(k, [...(pairsByOldBase.get(k) || []), [o, n]]);
     }
     const db = await this.getDb();
     const tracks = await db.getAll('tracks');
@@ -373,21 +433,39 @@ export class LocalMusicRepository implements IMusicRepository {
       byName.set(k, [...(byName.get(k) || []), t]);
     }
 
+    /** 舊路徑 rel 對應到新路徑（依 rel 與對照表的根目錄差異換算）；對不上或有歧義就回傳 undefined */
+    const mapRel = (rel: string): string[] | undefined => {
+      const cands = (pairsByOldBase.get(baseOf(rel)) || []).filter(
+        ([o]) => rel === o || rel.endsWith(`/${o}`) || o.endsWith(`/${rel}`)
+      );
+      if (cands.length !== 1) return undefined;
+      const [o, n] = cands[0];
+      if (rel === o) return [n];
+      if (rel.endsWith(`/${o}`)) return [rel.slice(0, rel.length - o.length) + n];
+      // rel 比對照表短（掃描根目錄在更深一層）：新路徑去掉相同層數的開頭資料夾
+      const drop = o.split('/').length - rel.split('/').length;
+      const nParts = n.split('/');
+      return [nParts.slice(Math.min(drop, nParts.length - 1)).join('/'), n];
+    };
+
     const merges: { ghost: Track; target: Track }[] = [];
     for (const g of tracks) {
-      let newRel: string | undefined;
+      const gName = g.fileName.toLowerCase();
+      let newRels: string[] | undefined;
       if (g.id.startsWith('handle_')) {
-        // 有路徑的曲目只接受精確路徑比對，避免把其他資料夾的同名歌曲誤併
-        newRel = newRelByOldRel.get(g.id.slice('handle_'.length));
-      } else if (
-        oldBaseCount.get(g.fileName.toLowerCase()) === 1 &&
-        (byName.get(g.fileName.toLowerCase()) || []).length === 1
-      ) {
-        newRel = newRelByOldBase.get(g.fileName.toLowerCase());
+        // 有路徑的曲目：只接受路徑比對（容許根目錄不同），避免把其他資料夾的同名歌曲誤併
+        newRels = mapRel(g.id.slice('handle_'.length));
       }
-      if (!newRel || baseOf(newRel) === g.fileName.toLowerCase()) continue;
-      const sameName = byName.get(baseOf(newRel)) || [];
-      const target = byId.get(`handle_${newRel}`) ?? (sameName.length === 1 ? sameName[0] : undefined);
+      if (!newRels) {
+        // 沒有可用路徑：只有檔名在對照表與曲庫中都唯一時才用檔名比對
+        const pairs = pairsByOldBase.get(gName) || [];
+        if (pairs.length === 1 && (byName.get(gName) || []).length === 1) newRels = [pairs[0][1]];
+      }
+      if (!newRels || baseOf(newRels[0]) === gName) continue;
+      const sameName = byName.get(baseOf(newRels[0])) || [];
+      let target: Track | undefined;
+      for (const r of newRels) target = target ?? byId.get(`handle_${r}`);
+      target = target ?? (sameName.length === 1 ? sameName[0] : undefined);
       if (target && target.id !== g.id) merges.push({ ghost: g, target });
     }
     if (merges.length === 0) return 0;
@@ -590,6 +668,9 @@ export class LocalMusicRepository implements IMusicRepository {
       onProgress?.(i + 1, total);
       await new Promise((r) => window.setTimeout(r, 0));
     }
+
+    // v1.29：一般檔案匯入後也合併改名殘留的幽靈曲目
+    if (added.length > 0) await this.mergeRenamedGhostsFromMap();
 
     return { added, skipped, failed };
   }

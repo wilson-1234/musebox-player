@@ -332,6 +332,14 @@ export const App: React.FC = () => {
     void (async () => {
       await reloadData(repository);
       if (repository.mode === 'local') {
+        // v1.29：啟動時依改名對照表合併殘留的舊檔名曲目（不必重新掃描）
+        if (repository.mergeRenamedGhostsFromMap) {
+          const merged = await repository.mergeRenamedGhostsFromMap();
+          if (merged > 0) {
+            await reloadData(repository);
+            showToast(`🔗 已把 ${merged} 首改名前的舊曲目合併到新檔名（收藏、歌單、播放次數都保留）`);
+          }
+        }
         void triggerRealFileDateSync(false);
         if (repository.getRootPermissionState) {
           const state = await repository.getRootPermissionState();
@@ -342,7 +350,7 @@ export const App: React.FC = () => {
         setNeedsRootPermission(false);
       }
     })();
-  }, [reloadData, repository, runSidecarLyricsScan, triggerRealFileDateSync]);
+  }, [reloadData, repository, runSidecarLyricsScan, showToast, triggerRealFileDateSync]);
 
   // v1.14：若網頁直接由方案 A FastAPI 主機託管開啟（例如手機直連 http://IP:8000），自動切換為方案 A 串流模式
   useEffect(() => {

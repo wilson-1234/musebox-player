@@ -54,6 +54,9 @@ export interface IMusicRepository {
     onProgress?: (processed: number, total: number) => void
   ): Promise<ImportResult>;
 
+  /** v1.29：依改名對照表合併殘留的舊檔名曲目，回傳合併數量 */
+  mergeRenamedGhostsFromMap?(): Promise<number>;
+
   getTrackAudioUrl(trackId: string): Promise<string | null>;
 
   /** v1.18：曲目沒有歌詞時，自動載入與音檔同名的 .lrc，成功則回傳更新後的曲目 */
