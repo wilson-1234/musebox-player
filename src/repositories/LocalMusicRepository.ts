@@ -63,6 +63,8 @@ function sidecarKeyForFile(file: File): string {
   return rel.replace(/\.[^./]+$/, '').toLowerCase();
 }
 
+const SITE_PREFIX_RE = /^(?:yt1s\.com|y2mate\.com|vd6s\.net)[\s\-_]*/i;
+
 /** 讓乾淨原檔名排在 yt1s 前綴或 " (1)" 複本檔之前，優先保留乾淨主檔 */
 function compareCleanFileNamePriority(nameA: string, nameB: string): number {
   const score = (n: string) =>
@@ -237,12 +239,19 @@ export class LocalMusicRepository implements IMusicRepository {
 
           if (!replaceWithHealthyCopy) {
             // 若是同檔名跨管道／搬移資料夾重綁定，更新該曲目的有效控制代碼；若是多餘的 (1) 複本則直接略過！
-            if (dup.fileName.toLowerCase() === item.name.toLowerCase()) {
+            // 檔案被改名去掉下載網站前綴（yt1s.com 等）時，也把舊曲目綁到新檔，保留收藏、歌單與播放紀錄
+            const renamedFromPrefix =
+              dup.fileName.replace(SITE_PREFIX_RE, '').trim().toLowerCase() ===
+              item.name.toLowerCase();
+            if (dup.fileName.toLowerCase() === item.name.toLowerCase() || renamedFromPrefix) {
               acceptedHandles.set(dup.id, item.handle);
+              const updatedTrack = renamedFromPrefix ? { ...dup, fileName: item.name } : undefined;
+              if (updatedTrack) this.registerTrackInDedupeMap(dedupeMap, updatedTrack);
               toRebindHandle.push({
                 id: dup.id,
                 handle: item.handle,
                 relativePath: item.relativePath,
+                updatedTrack,
               });
             }
           }

@@ -12,7 +12,7 @@ const GENERIC_PLACEHOLDER_BASENAME =
   /^(?:videoplayback|audio|track|music|song|download|recording|untitled|file|output|stream)(?:\s*[\(\[\-_#（]?\s*\d+[\)\]）]?)?$/i;
 
 const DOWNLOADER_PREFIX =
-  /^(?:yt1s\.com|y2mate\.com|ytmp3\.cc|savefrom\.net|loader\.to|snapinsta\.app|ssstik\.io)\s*[-_]\s*/i;
+  /^(?:yt1s\.com|y2mate\.com|vd6s\.net|ytmp3\.cc|savefrom\.net|loader\.to|snapinsta\.app|ssstik\.io)\s*[-_]?\s*/i;
 
 export function hasDuplicateCopySuffix(fileName: string): boolean {
   const withoutExt = fileName.replace(/\.[^/.]+$/, '').trim();
