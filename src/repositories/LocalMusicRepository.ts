@@ -179,6 +179,18 @@ export class LocalMusicRepository implements IMusicRepository {
 
     const existingTracks = await db.getAll('tracks');
     const dedupeMap = this.buildDedupeMap(existingTracks);
+    // 改名對照（public/echo-renames.json：舊相對路徑 → 新相對路徑），讓改名後的檔案沿用舊曲目（收藏／歌單／播放紀錄）
+    const oldRelByNew = new Map<string, string>();
+    try {
+      const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
+      const res = await fetch(`${base}echo-renames.json`, { cache: 'no-cache' });
+      if (res.ok) {
+        const map = (await res.json()) as Record<string, string>;
+        for (const [o, n] of Object.entries(map)) oldRelByNew.set(n, o);
+      }
+    } catch {
+      // 沒有對照檔就略過
+    }
     const acceptedHandles = new Map<string, FileSystemFileHandle>();
 
     const added: Track[] = [];
@@ -200,7 +212,9 @@ export class LocalMusicRepository implements IMusicRepository {
 
       for (const item of chunk) {
         const candidateId = buildHandleTrackId(item.relativePath);
-        const dup = this.findExistingDuplicate(dedupeMap, candidateId, item.name);
+        const oldRel = oldRelByNew.get(item.relativePath);
+        const renamedTrack = oldRel ? dedupeMap.get(buildHandleTrackId(oldRel)) : undefined;
+        const dup = renamedTrack ?? this.findExistingDuplicate(dedupeMap, candidateId, item.name);
 
         if (dup) {
           // 若檔名不同（例如 "跳樓機.mp3" 與 "跳樓機 (1).mp3" 碰撞），花 ~5ms 檢查原檔是否為 0-byte 空檔！
@@ -241,12 +255,23 @@ export class LocalMusicRepository implements IMusicRepository {
             // 若是同檔名跨管道／搬移資料夾重綁定，更新該曲目的有效控制代碼；若是多餘的 (1) 複本則直接略過！
             // 檔案被改名去掉下載網站前綴（yt1s.com 等）時，也把舊曲目綁到新檔，保留收藏、歌單與播放紀錄
             const renamedFromPrefix =
+              !!renamedTrack ||
               dup.fileName.replace(SITE_PREFIX_RE, '').trim().toLowerCase() ===
-              item.name.toLowerCase();
+                item.name.toLowerCase();
             if (dup.fileName.toLowerCase() === item.name.toLowerCase() || renamedFromPrefix) {
               acceptedHandles.set(dup.id, item.handle);
-              const updatedTrack = renamedFromPrefix ? { ...dup, fileName: item.name } : undefined;
-              if (updatedTrack) this.registerTrackInDedupeMap(dedupeMap, updatedTrack);
+              let updatedTrack: Track | undefined;
+              if (renamedFromPrefix && dup.fileName !== item.name) {
+                const fresh = buildTrackFromNameInstant({ id: dup.id, fileName: item.name });
+                updatedTrack = {
+                  ...dup,
+                  fileName: item.name,
+                  title: fresh.title,
+                  artist: dup.isArtistManual ? dup.artist : fresh.artist,
+                  language: dup.isLanguageManual ? dup.language : fresh.language,
+                };
+                this.registerTrackInDedupeMap(dedupeMap, updatedTrack);
+              }
               toRebindHandle.push({
                 id: dup.id,
                 handle: item.handle,

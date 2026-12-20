@@ -1,7 +1,7 @@
 {
   "name": "personal-music-player",
   "private": true,
-  "version": "1.26.0",
+  "version": "1.27.0",
   "description": "跨平台個人專屬音樂播放器 (Windows & Android PWA) - 支援本機音檔、自訂歌單拖曳排序、多維度排序與創作者/語言智慧分類",
   "type": "module",
   "scripts": {
