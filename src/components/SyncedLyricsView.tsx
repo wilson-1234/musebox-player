@@ -5,6 +5,7 @@ import {
   LyricDisplayItem,
   buildLyricDisplayItems,
   findActiveItemIndex,
+  isEstimatedLyrics,
   parseLrcLyrics,
   setLrcOffsetMs,
 } from '../utils/lrcParser';
@@ -469,6 +470,12 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
             </button>
           </div>
           {offsetBarOpen && offsetButtons}
+          {/* v1.25：時間為估算的歌詞，提示可長按對齊（校正過就不再顯示） */}
+          {!alignMode && !alignNotice && pendingOffsetMs === 0 && isEstimatedLyrics(track?.lyrics) && (
+            <p className="lyrics-align-hint lyrics-estimated-hint">
+              這首的時間是估算的，長按正在唱的那一句即可對齊
+            </p>
+          )}
           {(alignMode || alignNotice) && (
             <p className="lyrics-align-hint" aria-live="polite">
               {alignMode ? '👆 現在唱到哪一句？點那一句就會自動對齊時間' : alignNotice}

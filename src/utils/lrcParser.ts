@@ -179,3 +179,30 @@ export function buildLyricDisplayItems(lines: LyricLine[]): LyricDisplayItem[] {
 export function findActiveItemIndex(items: { time: number }[], currentTime: number): number {
   return findActiveLyricIndex(items as LyricLine[], currentTime);
 }
+
+/* v1.25：歌曲列表的歌詞種類標記（動態／估算／文字）。
+   1,800 首的列表每次渲染都要判斷，只用 regex 檢查並依 id＋長度快取。 */
+export type LyricsKind = 'synced' | 'estimated' | 'plain';
+
+const LRC_TIME_TAG_REGEX = /\[\d{1,3}:\d{1,2}/;
+const ESTIMATED_TAG_REGEX = /^\[re:echo[^\]]*estimated/im;
+const lyricsKindCache = new Map<string, LyricsKind | null>();
+
+export function isEstimatedLyrics(raw: string | undefined | null): boolean {
+  return Boolean(raw && ESTIMATED_TAG_REGEX.test(raw));
+}
+
+export function getLyricsKind(id: string, raw: string | undefined | null): LyricsKind | null {
+  const text = raw ?? '';
+  const key = `${id}:${text.length}`;
+  const cached = lyricsKindCache.get(key);
+  if (cached !== undefined) return cached;
+  let kind: LyricsKind | null = null;
+  if (text.trim()) {
+    if (!LRC_TIME_TAG_REGEX.test(text)) kind = 'plain';
+    else kind = isEstimatedLyrics(text) ? 'estimated' : 'synced';
+  }
+  if (lyricsKindCache.size > 5000) lyricsKindCache.clear();
+  lyricsKindCache.set(key, kind);
+  return kind;
+}

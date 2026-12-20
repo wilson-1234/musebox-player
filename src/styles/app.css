@@ -2950,6 +2950,16 @@ dialog::backdrop {
   flex-shrink: 0;
 }
 
+.lyrics-badge--estimated {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.lyrics-badge--plain {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+
 .track-list-container.density-compact .lyrics-badge {
   font-size: 0.62rem;
   padding: 0.12rem 0.32rem;

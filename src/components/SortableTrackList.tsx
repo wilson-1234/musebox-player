@@ -40,6 +40,13 @@ import {
   Track,
 } from '../types/music';
 import { formatDate } from '../utils/formatters';
+import { getLyricsKind, type LyricsKind } from '../utils/lrcParser';
+
+const LYRICS_KIND_INFO: Record<LyricsKind, { label: string; title: string }> = {
+  synced: { label: '動態', title: '動態歌詞（有時間軸，會跟著唱亮起）' },
+  estimated: { label: '估算', title: '時間為估算，可長按歌詞一鍵對齊' },
+  plain: { label: '文字', title: '純文字歌詞，無時間軸' },
+};
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
 
@@ -175,13 +182,18 @@ const SortableTrackRow: React.FC<RowProps> = ({
             <span className="track-name" title={track.title}>
               {track.title}
             </span>
-            {/* v1.19：有歌詞的歌曲顯示「詞」標示 */}
-            {track.lyrics?.trim() && (
-              <span className="lyrics-badge" title="有歌詞" aria-label="有歌詞" role="img">
-                <MicVocal size={11} strokeWidth={2.4} aria-hidden="true" />
-                <span className="lyrics-badge-text">詞</span>
-              </span>
-            )}
+            {/* v1.25：歌詞種類標記：動態（有時間軸）／估算（時間為估算）／文字（無時間軸） */}
+            {(() => {
+              const kind = getLyricsKind(track.id, track.lyrics);
+              if (!kind) return null;
+              const info = LYRICS_KIND_INFO[kind];
+              return (
+                <span className={`lyrics-badge lyrics-badge--${kind}`} title={info.title} aria-label={info.title} role="img">
+                  <MicVocal size={11} strokeWidth={2.4} aria-hidden="true" />
+                  <span className="lyrics-badge-text">{info.label}</span>
+                </span>
+              );
+            })()}
             <span className={`lang-badge ${LANGUAGE_BADGE_COLORS[track.language]}`}>
               {LANGUAGE_LABELS[track.language]}
             </span>
