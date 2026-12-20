@@ -53,7 +53,8 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
   onCancelSleepTimer,
   ensureAudioGraphAttached,
 }) => {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const isEn = locale === 'en';
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                 }`}
                 onClick={() => onSelectEqPreset(p.id)}
               >
-                {p.name}
+                {t(p.name)}
               </button>
             ))}
           </div>
@@ -141,7 +142,10 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
           <div className="tool-section-header">
             <div className="tool-section-title">
               <Gauge size={16} className="accent-icon" />
-              <span>播放速度：{playbackRate.toFixed(2).replace(/\.00$/, '')}x</span>
+              <span>
+                {isEn ? 'Playback Speed: ' : '播放速度：'}
+                {playbackRate.toFixed(2).replace(/\.00$/, '')}x
+              </span>
             </div>
             {playbackRate !== 1.0 && (
               <button
@@ -150,7 +154,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                 onClick={() => onSetPlaybackRate(1.0)}
               >
                 <RotateCcw size={13} />
-                重設 1x
+                {isEn ? 'Reset 1x' : '重設 1x'}
               </button>
             )}
           </div>
@@ -168,7 +172,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
           </div>
 
           <div className="ab-loop-row">
-            <span className="ab-loop-label">A-B 副歌區間循環：</span>
+            <span className="ab-loop-label">{isEn ? 'A-B Section Loop:' : 'A-B 副歌區間循環：'}</span>
             <button
               type="button"
               className={`btn btn-sm ${
@@ -178,17 +182,23 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
               onClick={onToggleAbLoopStep}
             >
               {abLoop.a === null
-                ? '設定起點 A'
+                ? isEn
+                  ? 'Set Point A'
+                  : '設定起點 A'
                 : abLoop.b === null
-                  ? `已設 A (${formatDuration(abLoop.a)}) · 點此設終點 B`
-                  : `循環中：${formatDuration(abLoop.a)} → ${formatDuration(abLoop.b)}`}
+                  ? isEn
+                    ? `A (${formatDuration(abLoop.a)}) · Tap to set B`
+                    : `已設 A (${formatDuration(abLoop.a)}) · 點此設終點 B`
+                  : isEn
+                    ? `Loop: ${formatDuration(abLoop.a)} → ${formatDuration(abLoop.b)}`
+                    : `循環中：${formatDuration(abLoop.a)} → ${formatDuration(abLoop.b)}`}
             </button>
             {abLoop.a !== null && (
               <button
                 type="button"
                 className="icon-btn icon-btn--sm"
                 onClick={onClearAbLoop}
-                aria-label="清除 A-B 循環"
+                aria-label={isEn ? 'Clear A-B loop' : '清除 A-B 循環'}
               >
                 <X size={15} />
               </button>
@@ -202,9 +212,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
             <div className="tool-section-title">
               <Moon size={16} className="accent-icon" />
               <span>
-                睡眠定時關閉
-                {sleepTimerMode === 'countdown' && `（剩餘 ${formatDuration(sleepRemainingSec)}）`}
-                {sleepTimerMode === 'end_of_track' && '（播完目前這首後停止）'}
+                {isEn ? 'Sleep Timer' : '睡眠定時關閉'}
+                {sleepTimerMode === 'countdown' &&
+                  (isEn
+                    ? ` (${formatDuration(sleepRemainingSec)} left)`
+                    : `（剩餘 ${formatDuration(sleepRemainingSec)}）`)}
+                {sleepTimerMode === 'end_of_track' &&
+                  (isEn ? ' (Stop after current song)' : '（播完目前這首後停止）')}
               </span>
             </div>
             {sleepTimerMode !== 'off' && (
@@ -213,7 +227,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                 className="btn btn-ghost btn-sm"
                 onClick={onCancelSleepTimer}
               >
-                取消定時
+                {t('取消定時')}
               </button>
             )}
           </div>
@@ -226,7 +240,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
                 className="pill-chip"
                 onClick={() => onSetSleepTimerMinutes(mins)}
               >
-                {mins} 分鐘
+                {isEn ? `${mins} min` : `${mins} 分鐘`}
               </button>
             ))}
             <button
@@ -234,7 +248,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
               className={`pill-chip ${sleepTimerMode === 'end_of_track' ? 'is-active' : ''}`}
               onClick={onSetSleepTimerEndOfTrack}
             >
-              播完這首停止
+              {isEn ? 'End of Track' : '播完這首停止'}
             </button>
           </div>
         </div>

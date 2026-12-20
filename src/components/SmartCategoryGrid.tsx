@@ -12,6 +12,7 @@ import {
 } from '../types/music';
 import { splitCreators } from '../utils/classifier';
 import { getCoverGradient } from '../utils/formatters';
+import { useI18n } from '../utils/i18n';
 
 interface ArtistGridProps {
   tracks: Track[];
@@ -24,6 +25,8 @@ export const ArtistCategoryGrid: React.FC<ArtistGridProps> = ({
   onSelectArtist,
   onPlayArtistAll,
 }) => {
+  const { locale } = useI18n();
+  const isEn = locale === 'en';
   const artistGroups = useMemo(() => {
     const map = new Map<
       string,
@@ -81,13 +84,15 @@ export const ArtistCategoryGrid: React.FC<ArtistGridProps> = ({
             <h3 className="category-title" title={group.name}>
               {group.name}
             </h3>
-            <p className="category-sub">{group.tracks.length} 首歌曲</p>
+            <p className="category-sub">
+              {isEn ? `${group.tracks.length} songs` : `${group.tracks.length} 首歌曲`}
+            </p>
           </div>
           <button
             type="button"
             className="category-play-btn"
-            aria-label={`播放 ${group.name} 的所有歌曲`}
-            title="立即播放此創作者全部歌曲"
+            aria-label={isEn ? `Play all songs by ${group.name}` : `播放 ${group.name} 的所有歌曲`}
+            title={isEn ? 'Play all songs by this artist' : '立即播放此創作者全部歌曲'}
             onClick={(e) => {
               e.stopPropagation();
               onPlayArtistAll(
@@ -134,11 +139,25 @@ const LANGUAGE_DESCRIPTIONS: Record<SongLanguage, string> = {
   unknown: '檔名資訊不足、無法判斷的錄音或影片音訊',
 };
 
+const EN_LANGUAGE_DESCRIPTIONS: Record<SongLanguage, string> = {
+  zh: 'Mandarin Chinese vocal songs',
+  nan: 'Taiwanese (Hokkien) vocal songs',
+  yue: 'Cantonese vocal songs',
+  ja: 'Japanese songs & J-Pop artists',
+  ko: 'Korean songs & K-Pop',
+  en: 'English songs',
+  instrumental: 'Pure instrumentals, BGM & game soundtracks without vocals',
+  other: 'Vietnamese, Portuguese, Spanish, Russian & other languages',
+  unknown: 'Recordings or audio clips with limited metadata',
+};
+
 export const LanguageCategoryGrid: React.FC<LanguageGridProps> = ({
   tracks,
   onSelectLanguage,
   onPlayLanguageAll,
 }) => {
+  const { locale, langLabel } = useI18n();
+  const isEn = locale === 'en';
   const langGroups = useMemo(() => {
     return LANGUAGE_ORDER.map((lang) => {
       const matched = tracks.filter((t) => t.language === lang);
@@ -159,13 +178,13 @@ export const LanguageCategoryGrid: React.FC<LanguageGridProps> = ({
           <div className="category-lang-top">
             <span className={`lang-badge lang-badge--lg ${LANGUAGE_BADGE_COLORS[group.lang]}`}>
               <Globe size={14} />
-              {LANGUAGE_LABELS[group.lang]}
+              {langLabel(group.lang)}
             </span>
             <button
               type="button"
               className="category-play-btn"
-              aria-label={`播放全部${LANGUAGE_LABELS[group.lang]}歌曲`}
-              title={`播放全部${LANGUAGE_LABELS[group.lang]}歌曲`}
+              aria-label={isEn ? `Play all ${langLabel(group.lang)} songs` : `播放全部${LANGUAGE_LABELS[group.lang]}歌曲`}
+              title={isEn ? `Play all ${langLabel(group.lang)} songs` : `播放全部${LANGUAGE_LABELS[group.lang]}歌曲`}
               onClick={(e) => {
                 e.stopPropagation();
                 onPlayLanguageAll(
@@ -180,10 +199,12 @@ export const LanguageCategoryGrid: React.FC<LanguageGridProps> = ({
 
           <div className="category-info">
             <h3 className="category-title">
-              {group.matched.length} 首歌曲{' '}
+              {isEn ? `${group.matched.length} songs` : `${group.matched.length} 首歌曲`}{' '}
               <span className="category-pct">({group.percentage}%)</span>
             </h3>
-            <p className="category-sub">{LANGUAGE_DESCRIPTIONS[group.lang]}</p>
+            <p className="category-sub">
+              {isEn ? EN_LANGUAGE_DESCRIPTIONS[group.lang] : LANGUAGE_DESCRIPTIONS[group.lang]}
+            </p>
           </div>
         </div>
       ))}
@@ -202,6 +223,8 @@ export const FolderCategoryGrid: React.FC<FolderGridProps> = ({
   onSelectFolder,
   onPlayFolderAll,
 }) => {
+  const { locale } = useI18n();
+  const isEn = locale === 'en';
   const folderGroups = useMemo(() => {
     const map = new Map<string, { name: string; tracks: Track[] }>();
     for (const track of tracks) {
@@ -237,13 +260,15 @@ export const FolderCategoryGrid: React.FC<FolderGridProps> = ({
             <h3 className="category-title" title={group.name}>
               {group.name}
             </h3>
-            <p className="category-sub">{group.tracks.length} 首歌曲</p>
+            <p className="category-sub">
+              {isEn ? `${group.tracks.length} songs` : `${group.tracks.length} 首歌曲`}
+            </p>
           </div>
           <button
             type="button"
             className="category-play-btn"
-            aria-label={`播放資料夾「${group.name}」全部歌曲`}
-            title="播放此資料夾全部歌曲"
+            aria-label={isEn ? `Play all songs in ${group.name}` : `播放資料夾「${group.name}」全部歌曲`}
+            title={isEn ? 'Play all songs in this folder' : '播放此資料夾全部歌曲'}
             onClick={(e) => {
               e.stopPropagation();
               onPlayFolderAll(
@@ -286,12 +311,34 @@ interface GenreGridProps {
   onPlayGenreAll: (genre: SongGenre | 'uncertain', trackIds: string[]) => void;
 }
 
+const EN_GENRE_DESCRIPTIONS: Record<SongGenre, string> = {
+  pop: 'Mandarin, Western, J-Pop & K-Pop hits',
+  ballad: 'Slow ballads & emotional love songs',
+  gufeng: 'Chinese traditional style, opera vocals & poetic themes',
+  dj: 'Viral TikTok DJ edits, Viet-bass & club beats',
+  edm: 'Electronic dance, House, NCS & Remixes',
+  phonk: 'Phonk, Montagem & Brazilian Funk',
+  slowed: 'Slowed + Reverb & 0.8x pitched-down edits',
+  rock: 'Rock, bands & guitar-driven tracks',
+  rap: 'Rap, Hip-Hop & spoken-word rhythms',
+  folk: 'Acoustic folk & traditional songs',
+  oldies: 'Timeless classics & nostalgic hits',
+  pure: 'Piano, ambient & instrumental BGM without vocals',
+  classical: 'Classical, symphonies & orchestral marches',
+  game: 'Video game soundtracks & BGM',
+  ost: 'Film, TV drama & anime theme songs',
+  meme: 'Viral memes & catchy novelty tracks',
+  rec: 'Personal recordings & voice memos',
+};
+
 /** 依風格分類：一首歌可同時出現在多個風格卡片中 */
 export const GenreCategoryGrid: React.FC<GenreGridProps> = ({
   tracks,
   onSelectGenre,
   onPlayGenreAll,
 }) => {
+  const { locale, genreLabel } = useI18n();
+  const isEn = locale === 'en';
   const groups = useMemo(() => {
     const list: {
       key: SongGenre | 'uncertain';
@@ -301,17 +348,19 @@ export const GenreCategoryGrid: React.FC<GenreGridProps> = ({
       matched: Track[];
     }[] = GENRE_ORDER.map((g) => ({
       key: g,
-      label: GENRE_LABELS[g],
+      label: isEn ? genreLabel(g) : GENRE_LABELS[g],
       emoji: GENRE_EMOJI[g],
-      desc: GENRE_DESCRIPTIONS[g],
+      desc: isEn ? EN_GENRE_DESCRIPTIONS[g] : GENRE_DESCRIPTIONS[g],
       matched: tracks.filter((t) => t.genres?.includes(g)),
     }));
     const uncertain = tracks.filter((t) => t.tagUncertain);
     list.push({
       key: 'uncertain',
-      label: '待確認',
+      label: isEn ? 'Needs Review' : '待確認',
       emoji: '❓',
-      desc: '檔名看不出歌名的歌曲，風格僅供參考，可在「編輯」中修正',
+      desc: isEn
+        ? 'Filename has limited clues; genre is a best guess and can be edited anytime'
+        : '檔名看不出歌名的歌曲，風格僅供參考，可在「編輯」中修正',
       matched: uncertain,
     });
     return list
@@ -319,7 +368,7 @@ export const GenreCategoryGrid: React.FC<GenreGridProps> = ({
       .sort((a, b) =>
         a.key === 'uncertain' ? 1 : b.key === 'uncertain' ? -1 : b.matched.length - a.matched.length
       );
-  }, [tracks]);
+  }, [genreLabel, isEn, tracks]);
 
   return (
     <div className="category-grid category-grid--genre">
@@ -337,8 +386,8 @@ export const GenreCategoryGrid: React.FC<GenreGridProps> = ({
             <button
               type="button"
               className="category-play-btn"
-              aria-label={`播放全部「${group.label}」歌曲`}
-              title={`播放全部「${group.label}」歌曲`}
+              aria-label={isEn ? `Play all ${group.label} songs` : `播放全部「${group.label}」歌曲`}
+              title={isEn ? `Play all ${group.label} songs` : `播放全部「${group.label}」歌曲`}
               onClick={(e) => {
                 e.stopPropagation();
                 onPlayGenreAll(
@@ -351,7 +400,9 @@ export const GenreCategoryGrid: React.FC<GenreGridProps> = ({
             </button>
           </div>
           <div className="category-info">
-            <h3 className="category-title">{group.matched.length} 首歌曲</h3>
+            <h3 className="category-title">
+              {isEn ? `${group.matched.length} songs` : `${group.matched.length} 首歌曲`}
+            </h3>
             <p className="category-sub">{group.desc}</p>
           </div>
         </div>

@@ -3,7 +3,6 @@ import { BarChart3, Bot, FileText, HelpCircle, Music2, PenLine, Wand2 } from 'lu
 import { ModalDialog } from './ModalDialog';
 import {
   GENRE_EMOJI,
-  GENRE_LABELS,
   GENRE_ORDER,
   LANGUAGE_BADGE_COLORS,
   LANGUAGE_LABELS,
@@ -12,6 +11,7 @@ import {
   Track,
 } from '../types/music';
 import { splitCreators } from '../utils/classifier';
+import { useI18n } from '../utils/i18n';
 
 /* ===================== 1. 多選批次設定語言／風格 ===================== */
 
@@ -37,6 +37,8 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
   onClose,
   onApply,
 }) => {
+  const { locale, langLabel, genreLabel } = useI18n();
+  const isEn = locale === 'en';
   const [language, setLanguage] = useState<SongLanguage | ''>('');
   const [genres, setGenres] = useState<SongGenre[]>([]);
   const [mode, setMode] = useState<'add' | 'replace'>('add');
@@ -57,7 +59,11 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
   const nothingToDo = !language && genres.length === 0;
 
   return (
-    <ModalDialog isOpen={isOpen} onClose={onClose} title={`批次設定語言／風格（${trackCount} 首）`}>
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isEn ? `Batch Edit Language / Genre (${trackCount} songs)` : `批次設定語言／風格（${trackCount} 首）`}
+    >
       <form
         className="form-stack"
         onSubmit={async (e) => {
@@ -74,24 +80,26 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
         }}
       >
         <div className="form-field">
-          <label htmlFor="batch-lang">語言</label>
+          <label htmlFor="batch-lang">{isEn ? 'Language' : '語言'}</label>
           <select
             id="batch-lang"
             value={language}
             onChange={(e) => setLanguage(e.target.value as SongLanguage | '')}
           >
-            <option value="">（不變更）</option>
+            <option value="">{isEn ? '(No change)' : '（不變更）'}</option>
             {(Object.keys(LANGUAGE_LABELS) as SongLanguage[]).map((code) => (
               <option key={code} value={code}>
-                {LANGUAGE_LABELS[code]}
+                {langLabel(code)}
               </option>
             ))}
           </select>
         </div>
 
         <div className="form-field">
-          <span className="form-label-text">風格（可複選，不選＝不變更）</span>
-          <div className="genre-chip-picker" role="group" aria-label="風格標籤">
+          <span className="form-label-text">
+            {isEn ? 'Genres (multi-select; leave empty for no change)' : '風格（可複選，不選＝不變更）'}
+          </span>
+          <div className="genre-chip-picker" role="group" aria-label={isEn ? 'Genre tags' : '風格標籤'}>
             {GENRE_ORDER.map((g) => (
               <button
                 key={g}
@@ -101,12 +109,12 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
                 onClick={() => toggle(g)}
               >
                 <span aria-hidden>{GENRE_EMOJI[g]}</span>
-                {GENRE_LABELS[g]}
+                {genreLabel(g)}
               </button>
             ))}
           </div>
           {genres.length > 0 && (
-            <div className="batch-mode-row" role="radiogroup" aria-label="套用方式">
+            <div className="batch-mode-row" role="radiogroup" aria-label={isEn ? 'Apply mode' : '套用方式'}>
               <label>
                 <input
                   type="radio"
@@ -114,7 +122,7 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
                   checked={mode === 'add'}
                   onChange={() => setMode('add')}
                 />
-                加到原本的風格
+                {isEn ? 'Add to existing genres' : '加到原本的風格'}
               </label>
               <label>
                 <input
@@ -123,7 +131,7 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
                   checked={mode === 'replace'}
                   onChange={() => setMode('replace')}
                 />
-                取代原本的風格
+                {isEn ? 'Replace existing genres' : '取代原本的風格'}
               </label>
             </div>
           )}
@@ -131,10 +139,16 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
 
         <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            取消
+            {isEn ? 'Cancel' : '取消'}
           </button>
           <button type="submit" className="btn btn-primary" disabled={nothingToDo || busy}>
-            {busy ? '套用中…' : `套用到 ${trackCount} 首`}
+            {busy
+              ? isEn
+                ? 'Applying...'
+                : '套用中…'
+              : isEn
+                ? `Apply to ${trackCount} songs`
+                : `套用到 ${trackCount} 首`}
           </button>
         </div>
       </form>
@@ -165,6 +179,8 @@ interface TagFilterBarProps {
 }
 
 export const TagFilterBar: React.FC<TagFilterBarProps> = ({ tracks, filter, onChange }) => {
+  const { locale, langLabel, genreLabel } = useI18n();
+  const isEn = locale === 'en';
   // 先依語言篩，再計算各風格數量，讓數字跟點下去的結果一致
   const langScoped = useMemo(
     () => (filter.language ? tracks.filter((t) => t.language === filter.language) : tracks),
@@ -188,23 +204,23 @@ export const TagFilterBar: React.FC<TagFilterBarProps> = ({ tracks, filter, onCh
   const active = Boolean(filter.language || filter.genre);
 
   return (
-    <div className="tag-filter-bar" aria-label="依語言與風格篩選">
+    <div className="tag-filter-bar" aria-label={isEn ? 'Filter by language & genre' : '依語言與風格篩選'}>
       <select
         className="tag-filter-lang"
-        aria-label="篩選語言"
+        aria-label={isEn ? 'Filter language' : '篩選語言'}
         value={filter.language || ''}
         onChange={(e) =>
           onChange({ ...filter, language: (e.target.value as SongLanguage) || undefined })
         }
       >
-        <option value="">全部語言</option>
+        <option value="">{isEn ? 'All Languages' : '全部語言'}</option>
         {langCounts.map(({ l, n }) => (
           <option key={l} value={l}>
-            {LANGUAGE_LABELS[l]}（{n}）
+            {langLabel(l)} ({n})
           </option>
         ))}
       </select>
-      <div className="tag-filter-chips" role="group" aria-label="篩選風格">
+      <div className="tag-filter-chips" role="group" aria-label={isEn ? 'Filter genre' : '篩選風格'}>
         {genreCounts.map(({ g, n }) => (
           <button
             key={g}
@@ -214,14 +230,14 @@ export const TagFilterBar: React.FC<TagFilterBarProps> = ({ tracks, filter, onCh
             onClick={() => onChange({ ...filter, genre: filter.genre === g ? undefined : g })}
           >
             <span aria-hidden>{GENRE_EMOJI[g]}</span>
-            {GENRE_LABELS[g]}
+            {genreLabel(g)}
             <span className="tag-filter-count">{n}</span>
           </button>
         ))}
       </div>
       {active && (
         <button type="button" className="btn btn-ghost btn-sm tag-filter-clear" onClick={() => onChange({})}>
-          清除篩選
+          {isEn ? 'Clear Filters' : '清除篩選'}
         </button>
       )}
     </div>
@@ -264,6 +280,8 @@ export const LibraryInsights: React.FC<LibraryInsightsProps> = ({
   onOpenGenre,
   onOpenLanguage,
 }) => {
+  const { locale, langLabel, genreLabel } = useI18n();
+  const isEn = locale === 'en';
   const stats = useMemo(() => {
     const total = tracks.length;
     const lang = new Map<SongLanguage, number>();
@@ -308,7 +326,11 @@ export const LibraryInsights: React.FC<LibraryInsightsProps> = ({
   const artistMax = stats.artistList[0]?.[1] || 1;
 
   if (stats.total === 0) {
-    return <div className="empty-state empty-state--compact">匯入音樂後就能看到曲庫分析。</div>;
+    return (
+      <div className="empty-state empty-state--compact">
+        {isEn ? 'Import music to view library insights.' : '匯入音樂後就能看到曲庫分析。'}
+      </div>
+    );
   }
 
   return (
@@ -317,44 +339,48 @@ export const LibraryInsights: React.FC<LibraryInsightsProps> = ({
         <div className="insight-tile">
           <Music2 size={18} />
           <strong>{stats.total.toLocaleString()}</strong>
-          <span>首歌曲{stats.totalSec >= 60 ? ` · 約 ${hours} 小時 ${mins} 分` : ''}</span>
+          <span>
+            {isEn
+              ? `songs${stats.totalSec >= 60 ? ` · ~${hours}h ${mins}m` : ''}`
+              : `首歌曲${stats.totalSec >= 60 ? ` · 約 ${hours} 小時 ${mins} 分` : ''}`}
+          </span>
         </div>
         <div className="insight-tile">
           <FileText size={18} />
           <strong>{Math.round((stats.lyrics / stats.total) * 100)}%</strong>
-          <span>有歌詞（{stats.lyrics} 首）</span>
+          <span>{isEn ? `With Lyrics (${stats.lyrics})` : `有歌詞（${stats.lyrics} 首）`}</span>
         </div>
         <div className="insight-tile">
           <Bot size={18} />
           <strong>{Math.round((stats.ai / stats.total) * 100)}%</strong>
-          <span>AI 標註（{stats.ai} 首）</span>
+          <span>{isEn ? `AI Tagged (${stats.ai})` : `AI 標註（${stats.ai} 首）`}</span>
         </div>
         <div className="insight-tile">
           <Wand2 size={18} />
           <strong>{stats.rule}</strong>
-          <span>規則推測的新歌</span>
+          <span>{isEn ? 'Rule-Inferred New' : '規則推測的新歌'}</span>
         </div>
         <div className="insight-tile">
           <PenLine size={18} />
           <strong>{stats.manual}</strong>
-          <span>手動修正</span>
+          <span>{isEn ? 'Manually Edited' : '手動修正'}</span>
         </div>
         <button type="button" className="insight-tile insight-tile--btn" onClick={() => onOpenGenre('uncertain')}>
           <HelpCircle size={18} />
           <strong>{stats.uncertain}</strong>
-          <span>待確認（點我修正）</span>
+          <span>{isEn ? 'Needs Review (Click)' : '待確認（點我修正）'}</span>
         </button>
       </div>
 
       <div className="insight-panels">
         <section className="insight-panel">
           <h3>
-            <BarChart3 size={16} /> 語言分布
+            <BarChart3 size={16} /> {isEn ? 'Language Distribution' : '語言分布'}
           </h3>
           {stats.langList.map(({ l, n }) => (
             <BarRow
               key={l}
-              label={<span className={`lang-badge ${LANGUAGE_BADGE_COLORS[l]}`}>{LANGUAGE_LABELS[l]}</span>}
+              label={<span className={`lang-badge ${LANGUAGE_BADGE_COLORS[l]}`}>{langLabel(l)}</span>}
               count={n}
               max={langMax}
               total={stats.total}
@@ -366,7 +392,8 @@ export const LibraryInsights: React.FC<LibraryInsightsProps> = ({
 
         <section className="insight-panel">
           <h3>
-            <BarChart3 size={16} /> 風格分布 <small>（一首歌可屬於多個風格）</small>
+            <BarChart3 size={16} /> {isEn ? 'Genre Distribution' : '風格分布'}{' '}
+            <small>{isEn ? '(a song can have multiple genres)' : '（一首歌可屬於多個風格）'}</small>
           </h3>
           {stats.genreList.map(({ g, n }) => (
             <BarRow
@@ -374,7 +401,7 @@ export const LibraryInsights: React.FC<LibraryInsightsProps> = ({
               label={
                 <span className={`genre-badge genre-${g}`}>
                   <span aria-hidden>{GENRE_EMOJI[g]}</span>
-                  {GENRE_LABELS[g]}
+                  {genreLabel(g)}
                 </span>
               }
               count={n}
@@ -389,7 +416,7 @@ export const LibraryInsights: React.FC<LibraryInsightsProps> = ({
         {stats.artistList.length > 0 && (
           <section className="insight-panel">
             <h3>
-              <BarChart3 size={16} /> 最常出現的創作者
+              <BarChart3 size={16} /> {isEn ? 'Top Artists' : '最常出現的創作者'}
             </h3>
             {stats.artistList.map(([name, n]) => (
               <BarRow
@@ -405,7 +432,9 @@ export const LibraryInsights: React.FC<LibraryInsightsProps> = ({
         )}
       </div>
       <p className="insight-footnote">
-        語言與風格由 AI 逐首閱讀「檔名＋歌手＋歌詞前幾句」標註，新加入的歌曲用規則自動推測；你在「編輯」或「多選 → 設定風格」修改的結果永遠優先。
+        {isEn
+          ? 'Languages and genres are classified by AI from title, artist, and opening lyrics; newly imported songs use rule-based inference. Your manual edits always take priority.'
+          : '語言與風格由 AI 逐首閱讀「檔名＋歌手＋歌詞前幾句」標註，新加入的歌曲用規則自動推測；你在「編輯」或「多選 → 設定風格」修改的結果永遠優先。'}
       </p>
     </div>
   );
