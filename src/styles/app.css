@@ -1754,13 +1754,19 @@ dialog::backdrop {
 }
 
 .expanded-meta-text {
+  flex: 1 1 0;
   min-inline-size: 0;
 }
 
 .expanded-title {
   margin: 0;
   font-size: 1.12rem;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.expanded-cover-wrap--landscape-only {
+  display: none;
 }
 
 .expanded-artist {
@@ -2672,6 +2678,242 @@ dialog::backdrop {
 
   .expanded-player.has-lyrics .expanded-volume-row {
     display: flex;
+  }
+}
+
+/* ===================== v2.19：過長歌名單行跑馬燈（Marquee） ===================== */
+.marquee-box {
+  position: relative;
+  display: block;
+  flex: 0 1 auto;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.expanded-title .marquee-box,
+.player-title.marquee-box {
+  inline-size: 100%;
+  flex: 1 1 auto;
+}
+
+.marquee-measure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
+.marquee-track {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--marquee-gap, 44px);
+  max-inline-size: 100%;
+}
+
+.marquee-item {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.marquee-dup {
+  display: none;
+}
+
+/* 未啟動跑馬燈時的單行省略號 */
+.marquee-box:not(.is-overflowing) .marquee-item,
+.marquee-box.marquee-mode-adaptive .marquee-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-inline-size: 100%;
+}
+
+@keyframes echo-marquee-scroll {
+  0%,
+  18% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(calc(-50% - var(--marquee-gap, 44px) / 2), 0, 0);
+  }
+}
+
+/* 永遠啟用（放大播放器、底部迷你播放列） */
+.marquee-box.marquee-mode-always.is-overflowing {
+  mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 94%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 94%, transparent 100%);
+}
+
+.marquee-box.marquee-mode-always.is-overflowing .marquee-track {
+  max-inline-size: none;
+  animation: echo-marquee-scroll var(--marquee-duration, 10s) linear infinite;
+  will-change: transform;
+}
+
+.marquee-box.marquee-mode-always.is-overflowing .marquee-item {
+  overflow: visible;
+  text-overflow: clip;
+  max-inline-size: none;
+}
+
+.marquee-box.marquee-mode-always.is-overflowing .marquee-dup {
+  display: inline-block;
+}
+
+/* 手機版：歌曲清單全部過長歌名自動跑馬燈 */
+@media (max-width: 860px), (hover: none) {
+  .marquee-box.marquee-mode-adaptive.is-overflowing {
+    mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 94%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 94%, transparent 100%);
+  }
+
+  .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-track {
+    max-inline-size: none;
+    animation: echo-marquee-scroll var(--marquee-duration, 10s) linear infinite;
+    will-change: transform;
+  }
+
+  .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-item {
+    overflow: visible;
+    text-overflow: clip;
+    max-inline-size: none;
+  }
+
+  .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-dup {
+    display: inline-block;
+  }
+}
+
+/* 電腦版：滑鼠移到該列時啟動跑馬燈 */
+@media (min-width: 861px) and (hover: hover) {
+  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing {
+    mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%);
+  }
+
+  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-track {
+    max-inline-size: none;
+    animation: echo-marquee-scroll var(--marquee-duration, 10s) linear infinite;
+    will-change: transform;
+  }
+
+  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-item {
+    overflow: visible;
+    text-overflow: clip;
+    max-inline-size: none;
+  }
+
+  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-dup {
+    display: inline-block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none !important;
+  }
+  .marquee-dup {
+    display: none !important;
+  }
+}
+
+/* ===================== v2.19：手機大播放器橫向（Landscape）雙欄佈局 ===================== */
+@media (orientation: landscape) and (max-height: 540px) {
+  .modal-dialog.expanded-player-dialog[open],
+  .modal-dialog.expanded-player-dialog.has-lyrics[open] {
+    inline-size: min(48rem, calc(100vw - 1.5rem));
+    max-block-size: calc(100dvh - 0.75rem);
+    block-size: auto;
+  }
+
+  .modal-dialog.expanded-player-dialog .modal-header {
+    padding: 0.45rem 0.95rem;
+  }
+
+  .modal-dialog.expanded-player-dialog .modal-body {
+    padding: 0.5rem 0.95rem 0.7rem;
+    overflow-y: auto;
+  }
+
+  .expanded-player,
+  .expanded-player.has-lyrics {
+    display: grid;
+    grid-template-columns: minmax(150px, 34%) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto auto;
+    column-gap: 1.1rem;
+    row-gap: 0.45rem;
+    align-items: center;
+    block-size: auto;
+  }
+
+  .expanded-player > *,
+  .expanded-player.has-lyrics > * {
+    grid-column: 2;
+  }
+
+  .expanded-player > .expanded-cover-wrap,
+  .expanded-player.has-lyrics > .expanded-cover-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    grid-column: 1;
+    grid-row: 1 / -1;
+    padding-block: 0;
+  }
+
+  .expanded-player .expanded-cover-wrap .track-cover--xl {
+    inline-size: min(215px, calc(100dvh - 5.2rem));
+    block-size: min(215px, calc(100dvh - 5.2rem));
+    border-radius: 16px;
+  }
+
+  .expanded-player.has-lyrics .expanded-meta-row .track-cover--lg {
+    display: none;
+  }
+
+  .expanded-player > .expanded-meta-row,
+  .expanded-player.has-lyrics > .expanded-meta-row {
+    grid-row: 1;
+    flex-direction: row;
+    text-align: left;
+  }
+
+  .expanded-player > .expanded-timeline,
+  .expanded-player.has-lyrics > .expanded-timeline {
+    grid-row: 2;
+  }
+
+  .expanded-player > .expanded-controls-main,
+  .expanded-player.has-lyrics > .expanded-controls-main {
+    grid-row: 3;
+  }
+
+  .expanded-player > .expanded-volume-row,
+  .expanded-player.has-lyrics > .expanded-volume-row {
+    grid-row: 4;
+    display: flex;
+  }
+
+  .expanded-player > .expanded-tools-row,
+  .expanded-player.has-lyrics > .expanded-tools-row {
+    grid-row: 5;
+    justify-content: flex-start;
+    gap: 0.45rem;
+  }
+
+  /* 橫屏下保持左封面＋右控制一屏完整，點「動態歌詞」鈕即可全畫面看詞 */
+  .expanded-player > .expanded-lyrics,
+  .expanded-player > .expanded-no-lyrics,
+  .expanded-player > .full-width {
+    display: none;
+  }
+
+  .expanded-player .play-hero-btn--lg {
+    inline-size: 46px;
+    block-size: 46px;
   }
 }
 

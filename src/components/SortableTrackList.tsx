@@ -48,6 +48,7 @@ const LYRICS_KIND_INFO: Record<LyricsKind, { label: string; title: string }> = {
 };
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
+import { MarqueeText } from './MarqueeText';
 
 interface SortableTrackListProps {
   tracks: Track[];
@@ -179,9 +180,11 @@ const SortableTrackRow: React.FC<RowProps> = ({
         <TrackCover track={track} size="sm" isPlaying={isActive && isPlaying} />
         <div className="track-main-text">
           <div className="track-title-wrap">
-            <span className="track-name" title={track.title}>
-              {track.title}
-            </span>
+            <MarqueeText
+              text={track.title}
+              className="track-name"
+              mode="mobile-always-desktop-hover"
+            />
             {/* v1.25：歌詞種類標記：動態（有時間軸）／估算（時間為估算）／文字（無時間軸） */}
             {(() => {
               const kind = getLyricsKind(track.id, track.lyrics);

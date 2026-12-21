@@ -25,6 +25,7 @@ import { formatDuration } from '../utils/formatters';
 import { useI18n } from '../utils/i18n';
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
+import { MarqueeText } from './MarqueeText';
 import { LyricsPackImportButton } from './LyricsModal';
 import { SyncedLyricsView, hasDisplayableLyrics } from './SyncedLyricsView';
 
@@ -150,9 +151,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               {currentTrack ? (
                 <>
                   <div className="player-title-row">
-                    <span className="player-title" title={currentTrack.title}>
-                      {currentTrack.title}
-                    </span>
+                    <MarqueeText text={currentTrack.title} className="player-title" mode="always" />
                     <span
                       className={`lang-badge ${LANGUAGE_BADGE_COLORS[currentTrack.language]}`}
                     >
@@ -390,18 +389,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       >
         {currentTrack && (
           <div className={`expanded-player ${showExpandedLyrics ? 'has-lyrics' : ''}`}>
-            {!showExpandedLyrics && (
-              <div className="expanded-cover-wrap">
-                <TrackCover track={currentTrack} size="xl" isPlaying={isPlaying} />
-              </div>
-            )}
+            <div className={`expanded-cover-wrap ${showExpandedLyrics ? 'expanded-cover-wrap--landscape-only' : ''}`}>
+              <TrackCover track={currentTrack} size="xl" isPlaying={isPlaying} />
+            </div>
 
             <div className="expanded-meta-row">
               {showExpandedLyrics && (
                 <TrackCover track={currentTrack} size="lg" isPlaying={isPlaying} />
               )}
               <div className="expanded-meta-text">
-                <h2 className="expanded-title">{currentTrack.title}</h2>
+                <h2 className="expanded-title">
+                  <MarqueeText text={currentTrack.title} mode="always" />
+                </h2>
                 <p className="expanded-artist">
                   {currentTrack.artist} ·{' '}
                   <span
