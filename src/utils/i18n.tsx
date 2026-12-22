@@ -62,6 +62,7 @@ const EN_DICT: Record<string, string> = {
   // Multi-select & Sort Toolbar
   '取消全選': 'Deselect All',
   '全選此頁': 'Select All',
+  '一鍵全選': 'Select All',
   '加入歌單': 'Add to Playlist',
   '批次最愛': 'Favorite',
   '設定風格': 'Set Genre',

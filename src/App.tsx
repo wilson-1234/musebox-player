@@ -1183,6 +1183,29 @@ export const App: React.FC = () => {
     showToast(`已將 ${ids.length} 首歌曲批次加入「我的最愛」`);
   }, [repository, selectedTrackIds, showToast]);
 
+  const handleBulkRemoveFromCurrentPlaylist = useCallback(async () => {
+    if (activeTab.kind !== 'playlist' || selectedTrackIds.size === 0) return;
+    const target = playlists.find((p) => p.id === activeTab.playlistId);
+    if (!target) return;
+    const nextTrackIds = target.trackIds.filter((id) => !selectedTrackIds.has(id));
+    const removedCount = target.trackIds.length - nextTrackIds.length;
+    if (removedCount === 0) return;
+    const updated: Playlist = {
+      ...target,
+      trackIds: nextTrackIds,
+      updatedAt: Date.now(),
+    };
+    await repository.savePlaylist(updated);
+    setPlaylists((prev) => prev.map((p) => (p.id === target.id ? updated : p)));
+    setIsSelectionMode(false);
+    setSelectedTrackIds(new Set());
+    showToast(
+      locale === 'en'
+        ? `Removed ${removedCount} songs from "${target.name}"`
+        : `已從「${target.name}」批次移除 ${removedCount} 首歌曲`
+    );
+  }, [activeTab, playlists, repository, selectedTrackIds, locale, showToast]);
+
   const handleBulkTagSelected = useCallback(
     async (patch: BatchTagPatch) => {
       const ids = Array.from(selectedTrackIds);
@@ -1384,6 +1407,49 @@ export const App: React.FC = () => {
     (activeTab.kind === 'genres' && !activeTab.selectedGenre) ||
     activeTab.kind === 'insights' ||
     (activeTab.kind === 'folders' && !activeTab.selectedFolder);
+
+  // 電腦版快捷鍵：Ctrl+A 一鍵全選目前歌單／清單所有歌曲、Esc 結束多選
+  useEffect(() => {
+    const onSelectShortcut = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyA') {
+        if (!isShowingCategoryCards && displayedTracks.length > 0) {
+          e.preventDefault();
+          const allSelected =
+            isSelectionMode && selectedTrackIds.size === displayedTracks.length;
+          if (allSelected) {
+            setSelectedTrackIds(new Set());
+            setIsSelectionMode(false);
+          } else {
+            setIsSelectionMode(true);
+            setSelectedTrackIds(new Set(displayedTracks.map((tr) => tr.id)));
+            showToast(
+              locale === 'en'
+                ? `Selected all ${displayedTracks.length} songs (Esc to cancel)`
+                : `已全選 ${displayedTracks.length} 首歌曲（按 Esc 取消）`
+            );
+          }
+        }
+        return;
+      }
+      if (e.code === 'Escape' && isSelectionMode) {
+        e.preventDefault();
+        setIsSelectionMode(false);
+        setSelectedTrackIds(new Set());
+      }
+    };
+    window.addEventListener('keydown', onSelectShortcut);
+    return () => window.removeEventListener('keydown', onSelectShortcut);
+  }, [isShowingCategoryCards, displayedTracks, isSelectionMode, selectedTrackIds, locale, showToast]);
 
   const unsyncedDateCount = useMemo(
     () =>
@@ -1909,6 +1975,37 @@ export const App: React.FC = () => {
                   <Shuffle size={16} />
                   {t('隨機播放')}
                 </button>
+
+                {/* 電腦版一鍵全選目前歌單／清單所有歌曲 */}
+                <button
+                  type="button"
+                  className={`btn btn-sm-mobile desktop-only-action ${
+                    isSelectionMode && selectedTrackIds.size === displayedTracks.length
+                      ? 'btn-primary'
+                      : 'btn-ghost'
+                  }`}
+                  title={
+                    locale === 'en'
+                      ? 'Select all songs in this list (Ctrl+A)'
+                      : '一鍵全選目前歌單／清單所有歌曲 (Ctrl+A)'
+                  }
+                  onClick={() => {
+                    const allSelected =
+                      isSelectionMode && selectedTrackIds.size === displayedTracks.length;
+                    if (allSelected) {
+                      setSelectedTrackIds(new Set());
+                      setIsSelectionMode(false);
+                    } else {
+                      setIsSelectionMode(true);
+                      setSelectedTrackIds(new Set(displayedTracks.map((tr) => tr.id)));
+                    }
+                  }}
+                >
+                  <CheckSquare size={16} />
+                  {isSelectionMode && selectedTrackIds.size === displayedTracks.length
+                    ? t('取消全選')
+                    : t('一鍵全選')}
+                </button>
               </div>
             )}
           </div>
@@ -1983,6 +2080,18 @@ export const App: React.FC = () => {
                   <ListEnd size={14} />
                   {t('加入待播')}
                 </button>
+
+                {activeTab.kind === 'playlist' && (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    disabled={selectedTrackIds.size === 0}
+                    onClick={() => void handleBulkRemoveFromCurrentPlaylist()}
+                  >
+                    <Trash2 size={14} />
+                    {t('從歌單移除')}
+                  </button>
+                )}
 
                 <button
                   type="button"

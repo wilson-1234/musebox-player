@@ -2047,6 +2047,16 @@ dialog::backdrop {
   background-color: var(--accent-soft);
 }
 
+.desktop-only-action {
+  display: inline-flex;
+}
+
+@media (max-width: 768px) {
+  .desktop-only-action {
+    display: none !important;
+  }
+}
+
 .bulk-select-bar {
   display: flex;
   flex-wrap: wrap;
