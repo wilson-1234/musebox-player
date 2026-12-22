@@ -2693,7 +2693,8 @@ dialog::backdrop {
 }
 
 .expanded-title .marquee-box,
-.player-title.marquee-box {
+.player-title.marquee-box,
+.queue-row-text .marquee-box {
   inline-size: 100%;
   flex: 1 1 auto;
 }
@@ -2787,26 +2788,30 @@ dialog::backdrop {
   }
 }
 
-/* 電腦版：滑鼠移到該列時啟動跑馬燈 */
+/* 電腦版：滑鼠移到該列（歌曲清單或待播佇列）時啟動跑馬燈 */
 @media (min-width: 861px) and (hover: hover) {
-  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing {
+  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing,
+  .queue-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing {
     mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%);
     -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%);
   }
 
-  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-track {
+  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-track,
+  .queue-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-track {
     max-inline-size: none;
     animation: echo-marquee-scroll var(--marquee-duration, 10s) linear infinite;
     will-change: transform;
   }
 
-  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-item {
+  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-item,
+  .queue-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-item {
     overflow: visible;
     text-overflow: clip;
     max-inline-size: none;
   }
 
-  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-dup {
+  .track-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-dup,
+  .queue-row:hover .marquee-box.marquee-mode-adaptive.is-overflowing .marquee-dup {
     display: inline-block;
   }
 }

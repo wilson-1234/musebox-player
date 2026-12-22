@@ -3,6 +3,7 @@ import { Play, Trash2, X } from 'lucide-react';
 import { Track } from '../types/music';
 import { ModalDialog } from './ModalDialog';
 import { TrackCover } from './TrackCover';
+import { MarqueeText } from './MarqueeText';
 import { useI18n } from '../utils/i18n';
 
 interface QueueModalProps {
@@ -58,7 +59,11 @@ export const QueueModal: React.FC<QueueModalProps> = ({
             <div className="queue-row is-current">
               <TrackCover track={current} size="sm" isPlaying={isPlaying} />
               <div className="queue-row-text">
-                <div className="track-name">{current.title}</div>
+                <MarqueeText
+                  text={current.title}
+                  className="track-name"
+                  mode="mobile-always-desktop-hover"
+                />
                 <div className="queue-row-sub">{current.artist}</div>
               </div>
             </div>
@@ -82,7 +87,9 @@ export const QueueModal: React.FC<QueueModalProps> = ({
 
           {upcoming.length === 0 ? (
             <p className="form-hint">
-              目前沒有後續待播曲目。你可以在任何歌曲列點「插播下一首」或直接點播歌單建立佇列。
+              {locale === 'en'
+                ? 'No upcoming tracks yet. Tap "Play Next" on any song or play a playlist to build a queue.'
+                : '目前沒有後續待播曲目。你可以在任何歌曲列點「插播下一首」或直接點播歌單建立佇列。'}
             </p>
           ) : (
             <div className="queue-list">
@@ -96,7 +103,11 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                     <span className="queue-idx">{idx + 1}</span>
                     <TrackCover track={track} size="sm" />
                     <div className="queue-row-text">
-                      <div className="track-name">{track.title}</div>
+                      <MarqueeText
+                        text={track.title}
+                        className="track-name"
+                        mode="mobile-always-desktop-hover"
+                      />
                       <div className="queue-row-sub">{track.artist}</div>
                     </div>
                     <Play size={14} className="queue-play-hint" />
@@ -105,7 +116,11 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                     type="button"
                     className="icon-btn icon-btn--sm"
                     onClick={() => onRemoveFromQueue(track.id)}
-                    aria-label={`從待播佇列移除 ${track.title}`}
+                    aria-label={
+                      locale === 'en'
+                        ? `Remove ${track.title} from queue`
+                        : `從待播佇列移除 ${track.title}`
+                    }
                   >
                     <X size={15} />
                   </button>
@@ -118,7 +133,9 @@ export const QueueModal: React.FC<QueueModalProps> = ({
                   className="btn btn-secondary btn-sm full-width"
                   onClick={() => setLimit((prev) => prev + 100)}
                 >
-                  顯示更多待播歌曲（已顯示 {limit} / {upcoming.length} 首）
+                  {locale === 'en'
+                    ? `Show more upcoming (${limit} / ${upcoming.length})`
+                    : `顯示更多待播歌曲（已顯示 ${limit} / ${upcoming.length} 首）`}
                 </button>
               )}
             </div>
