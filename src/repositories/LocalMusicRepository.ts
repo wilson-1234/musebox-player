@@ -1384,8 +1384,7 @@ export class LocalMusicRepository implements IMusicRepository {
   ): Promise<number> {
     const db = await this.getDb();
     const allTracks = await db.getAll('tracks');
-    const pending = allTracks.filter((t) => !t.lyrics?.trim());
-    if (pending.length === 0) return 0;
+    if (allTracks.length === 0) return 0;
 
     // 已授權的根資料夾 → 列出所有 .lrc（鍵：相對路徑去副檔名、小寫）
     let rootLrc: Map<string, FileSystemFileHandle> | null = null;
@@ -1417,7 +1416,7 @@ export class LocalMusicRepository implements IMusicRepository {
     const updates: Track[] = [];
     let processed = 0;
     let saved = 0;
-    for (const track of pending) {
+    for (const track of allTracks) {
       processed += 1;
       let text: string | null = null;
       const sessionLrc = this.sessionLrcFiles.get(track.id);
@@ -1442,10 +1441,12 @@ export class LocalMusicRepository implements IMusicRepository {
       }
       const cleaned = text?.replace(/^\uFEFF/, '').trim();
       if (cleaned) {
-        updates.push({ ...track, lyrics: cleaned });
+        if ((track.lyrics ?? '').trim() !== cleaned) {
+          updates.push({ ...track, lyrics: cleaned });
+        }
         this.sessionLrcFiles.delete(track.id);
         this.sidecarLyricsMisses.delete(track.id);
-      } else if (rootLrc) {
+      } else if (rootLrc && !track.lyrics?.trim()) {
         // 已完整查過（根資料夾已授權）才記為找不到；尚未授權者留待授權後再試
         this.sidecarLyricsMisses.add(track.id);
       }
@@ -1454,12 +1455,12 @@ export class LocalMusicRepository implements IMusicRepository {
         saved += await this.saveLyricsBatch(db, updates.splice(0));
       }
       if (processed % 100 === 0) {
-        onProgress?.(processed, pending.length);
+        onProgress?.(processed, allTracks.length);
         await new Promise((r) => window.setTimeout(r, 0));
       }
     }
     if (updates.length) saved += await this.saveLyricsBatch(db, updates);
-    onProgress?.(pending.length, pending.length);
+    onProgress?.(allTracks.length, allTracks.length);
     return saved;
   }
 
@@ -1469,7 +1470,7 @@ export class LocalMusicRepository implements IMusicRepository {
    * 1) 相對路徑完全相同
    * 2) 路徑尾端相同且唯一（綁定的是音樂總資料夾底下的子資料夾時）
    * 3) 檔名相同且在歌詞包中唯一
-   * 只替「還沒有歌詞」的曲目寫入，以批次交易保存。
+   * 允許覆蓋更新既有舊歌詞（僅在內容有變化時寫入），以批次交易保存。
    */
   async importLyricsPack(lyrics: Record<string, string>): Promise<{ matched: number; total: number }> {
     const norm = (p: string) =>
@@ -1521,9 +1522,9 @@ export class LocalMusicRepository implements IMusicRepository {
     const updates: Track[] = [];
     let matched = 0;
     for (const track of allTracks) {
-      if (track.lyrics?.trim()) continue;
       const text = findLyrics(track);
       if (!text) continue;
+      if ((track.lyrics ?? '').trim() === text) continue;
       updates.push({ ...track, lyrics: text });
       this.sidecarLyricsMisses.delete(track.id);
       if (updates.length >= 100) matched += await this.saveLyricsBatch(db, updates.splice(0));

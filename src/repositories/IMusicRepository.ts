@@ -73,7 +73,7 @@ export interface IMusicRepository {
   /** v1.19：背景掃描全部曲目的同名 .lrc（不跳授權視窗），回傳新寫入歌詞的曲目數 */
   scanAllSidecarLyrics?(onProgress?: (processed: number, total: number) => void): Promise<number>;
 
-  /** v1.21：匯入歌詞包（{ 相對路徑去副檔名: lrc 文字 }），替還沒有歌詞的曲目依檔名配對 */
+  /** v1.21：匯入歌詞包（{ 相對路徑去副檔名: lrc 文字 }），依檔名配對並覆蓋更新有變動的曲目 */
   importLyricsPack?(lyrics: Record<string, string>): Promise<{ matched: number; total: number }>;
 
   releaseTrackAudioUrl(url: string): void;

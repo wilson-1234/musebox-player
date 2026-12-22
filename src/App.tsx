@@ -1013,9 +1013,9 @@ export const App: React.FC = () => {
         const res = await repository.importLyricsPack(data.lyrics as Record<string, string>);
         if (res.matched > 0) {
           setTracks(await repository.getAllTracks());
-          showToast(`已從歌詞包載入 ${res.matched} 首歌詞`);
+          showToast(`已從歌詞包更新 ${res.matched} 首歌詞`);
         } else {
-          showToast(`歌詞包共 ${res.total} 首，沒有找到尚無歌詞且檔名相符的歌曲`);
+          showToast(`歌詞包共 ${res.total} 首，所有相符歌曲的歌詞都已是最新版本`);
         }
       } catch {
         showToast('歌詞包讀取失敗，請確認檔案是 echo-lyrics-pack.json');

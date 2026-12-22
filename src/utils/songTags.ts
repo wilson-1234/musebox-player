@@ -56,7 +56,7 @@ let packPromise: Promise<TagPack | null> | null = null;
 export function loadTagPack(): Promise<TagPack | null> {
   if (!packPromise) {
     const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
-    packPromise = fetch(`${base}echo-tags.json`, { cache: 'no-cache' })
+    packPromise = fetch(`${base}echo-tags.json?t=${Date.now()}`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => (data && data.tracks ? (data as TagPack) : null))
       .catch(() => null);
