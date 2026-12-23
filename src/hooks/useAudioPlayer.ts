@@ -99,6 +99,8 @@ export function useAudioPlayer({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const consecutiveErrorRef = useRef(0);
+  // v2.21.4：記錄是否在背景被外部 App／系統暫停，下次播放強制 audio.load() 重建 Android AudioTrack 防「秒數在跑但無聲」
+  const needsFreshAudioTrackRef = useRef(false);
   // v1.20：播到一半出錯時，同一首先原地重試（最多 2 次）再決定是否跳下一首
   const midPlayRecoveryRef = useRef<{ trackId: string | null; count: number }>({ trackId: null, count: 0 });
   const eqEngineRef = useRef<AudioEqualizerEngine | null>(null);
@@ -508,8 +510,9 @@ export function useAudioPlayer({
         pendingSeekSecRef.current ??
         (Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : currentTime);
 
-      // v2.21.2：若音訊出錯、無來源、或 WebView 背景回收導致 readyState < 2（假死），直接重載續播
-      if (audio.error || !audio.src || audio.readyState < 2) {
+      // v2.21.4：若音訊出錯、無來源、readyState < 2、或在背景被打斷過（防 WebView 殭屍靜音 AudioTrack），強制重載重建音訊輸出
+      if (audio.error || !audio.src || audio.readyState < 2 || needsFreshAudioTrackRef.current) {
+        needsFreshAudioTrackRef.current = false;
         await loadAndPlayTrack(currentTrackId, true, { startTime: resumePos });
         return;
       }
@@ -758,6 +761,9 @@ export function useAudioPlayer({
     };
     const handlePause = () => {
       clearStallTimer();
+      if (document.visibilityState === 'hidden') {
+        needsFreshAudioTrackRef.current = true;
+      }
       setIsPlaying(false);
     };
     const handleEnded = () => {
@@ -886,6 +892,9 @@ export function useAudioPlayer({
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') {
         persistCurrentSnapshot();
+        if (audioRef.current?.paused) {
+          needsFreshAudioTrackRef.current = true;
+        }
       }
     };
     window.addEventListener('beforeunload', handleBeforeLeave);
