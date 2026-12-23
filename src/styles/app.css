@@ -3214,9 +3214,10 @@ dialog::backdrop {
   .expanded-player-ytm .expanded-player.has-lyrics {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    grid-template-rows: auto minmax(0, 1fr) auto auto auto auto auto minmax(0, 1fr);
+    /* Row 1: topbar；Row 2 & 9: 上下彈性留白置中；Row 3~8: 封面與控制列各自 auto 絕不裁切 */
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto auto auto auto minmax(0, 1fr);
     column-gap: 2rem;
-    row-gap: 0.72rem;
+    row-gap: 0.65rem;
     block-size: 100%;
     align-items: center;
   }
@@ -3234,14 +3235,14 @@ dialog::backdrop {
 
   .expanded-player-ytm .expanded-stage-slide--cover {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 3;
     inline-size: 100%;
-    align-self: end;
+    align-self: center;
   }
 
   .expanded-player-ytm .expanded-stage-slide--cover .track-cover--xl {
-    inline-size: min(230px, 22vw);
-    block-size: min(230px, 22vw);
+    inline-size: min(210px, 26dvh);
+    block-size: min(210px, 26dvh);
     border-radius: 18px;
     box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
   }
@@ -3249,7 +3250,7 @@ dialog::backdrop {
   .expanded-player-ytm .expanded-player > .expanded-meta-row,
   .expanded-player-ytm .expanded-player.has-lyrics > .expanded-meta-row {
     grid-column: 1;
-    grid-row: 3;
+    grid-row: 4;
     flex-direction: row;
     text-align: left;
   }
@@ -3257,26 +3258,26 @@ dialog::backdrop {
   .expanded-player-ytm .expanded-player > .expanded-timeline,
   .expanded-player-ytm .expanded-player.has-lyrics > .expanded-timeline {
     grid-column: 1;
-    grid-row: 4;
+    grid-row: 5;
   }
 
   .expanded-player-ytm .expanded-player > .expanded-controls-main,
   .expanded-player-ytm .expanded-player.has-lyrics > .expanded-controls-main {
     grid-column: 1;
-    grid-row: 5;
+    grid-row: 6;
   }
 
   .expanded-player-ytm .expanded-player > .expanded-volume-row,
   .expanded-player-ytm .expanded-player.has-lyrics > .expanded-volume-row {
     grid-column: 1;
-    grid-row: 6;
+    grid-row: 7;
     display: flex;
   }
 
   .expanded-player-ytm .expanded-player > .expanded-tools-row,
   .expanded-player-ytm .expanded-player.has-lyrics > .expanded-tools-row {
     grid-column: 1;
-    grid-row: 7;
+    grid-row: 8;
   }
 
   .expanded-player-ytm .expanded-stage-slide--lyrics {
