@@ -101,7 +101,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onImportLyricsPack,
   onOpenEqualizer,
   onOpenQueue,
-  onSelectArtist,
 }) => {
   const { locale, t, langLabel } = useI18n();
   const isEn = locale === 'en';
@@ -158,17 +157,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                       {langLabel(currentTrack.language)}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="player-artist-link"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectArtist?.(currentTrack.artist);
-                    }}
-                    title={`查看「${currentTrack.artist}」的所有歌曲`}
-                  >
+                  <span className="player-artist-sub" title={currentTrack.artist}>
                     {currentTrack.artist}
-                  </button>
+                  </span>
                 </>
               ) : (
                 <>

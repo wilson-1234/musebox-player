@@ -140,11 +140,11 @@ const SortableTrackRow: React.FC<RowProps> = ({
       ref={setNodeRef}
       style={style}
       className={`track-row ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''} ${isDragging ? 'is-dragging' : ''}`}
-      onDoubleClick={isSelectionMode ? onToggleSelect : onPlay}
+      onClick={isSelectionMode ? onToggleSelect : onPlay}
     >
       {/* 左側：多選方框 或 拖曳手把（一般瀏覽時不顯示此欄） */}
       {(isSelectionMode || allowCustomReorder) && (
-      <div className="track-col-leading">
+      <div className="track-col-leading" onClick={(e) => e.stopPropagation()}>
         {isSelectionMode ? (
           <button
             type="button"
@@ -176,7 +176,7 @@ const SortableTrackRow: React.FC<RowProps> = ({
       )}
 
       {/* 主資訊：封面 + 曲名 + 創作者 + 語言標籤 */}
-      <div className="track-col-main" onClick={isSelectionMode ? onToggleSelect : onPlay}>
+      <div className="track-col-main">
         <TrackCover track={track} size="sm" isPlaying={isActive && isPlaying} />
         <div className="track-main-text">
           <div className="track-title-wrap">
@@ -226,8 +226,8 @@ const SortableTrackRow: React.FC<RowProps> = ({
             ))}
           </div>
           <div className="track-sub-line">
-            {/* v1.17：點創作者文字也直接播放（不再跳至創作者頁面） */}
-            <span className="artist-inline-btn track-artist-text" title={track.artist}>
+            {/* 點整列任何位置（含創作者文字）都直接播放，三個點選單除外 */}
+            <span className="track-artist-text" title={track.artist}>
               {track.artist}
             </span>
             {track.fileDateSynced && track.fileDate > 0 && (
@@ -253,8 +253,8 @@ const SortableTrackRow: React.FC<RowProps> = ({
         {track.fileDateSynced && track.fileDate > 0 ? formatDate(track.fileDate) : '--'}
       </div>
 
-      {/* 操作按鈕群：寬版直接展開，窄螢幕手機收合為「最愛 + ⋮ 選單」避免右側被切掉 */}
-      <div className="track-col-actions">
+      {/* 操作按鈕群：寬版直接展開，窄螢幕手機收合為「⋮ 選單」避免右側被切掉 */}
+      <div className="track-col-actions" onClick={(e) => e.stopPropagation()}>
         {allowCustomReorder && onMoveStep && (
           <div className="reorder-step-btns wide-row-action">
             <button
