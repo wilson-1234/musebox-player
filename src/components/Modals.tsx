@@ -30,7 +30,7 @@ import {
 import { ModalDialog } from './ModalDialog';
 import { useI18n } from '../utils/i18n';
 
-export const APP_VERSION = 'v2.21.6';
+export const APP_VERSION = 'v2.21.7';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {

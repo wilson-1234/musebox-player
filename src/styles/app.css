@@ -3190,6 +3190,115 @@ dialog::backdrop {
   }
 }
 
+/* v2.21.7：電腦寬螢幕恢復雙欄同屏（左欄大封面＋控制列、右欄完整動態歌詞，免分頁切換） */
+@media (min-width: 1000px) and (min-height: 600px) {
+  .modal-dialog.expanded-player-ytm[open],
+  .modal-dialog.expanded-player-ytm.has-lyrics[open] {
+    inline-size: min(64rem, calc(100% - 3rem));
+    max-inline-size: none;
+    block-size: min(50rem, calc(100dvh - 2rem));
+  }
+
+  .modal-dialog.expanded-player-ytm .modal-body {
+    block-size: 100%;
+    padding: 0.9rem 1.5rem 1.35rem;
+    overflow: hidden;
+  }
+
+  .expanded-player-ytm .expanded-drag-pill,
+  .expanded-player-ytm .expanded-mode-switch {
+    display: none;
+  }
+
+  .expanded-player-ytm .expanded-player,
+  .expanded-player-ytm .expanded-player.has-lyrics {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto auto auto minmax(0, 1fr);
+    column-gap: 2rem;
+    row-gap: 0.72rem;
+    block-size: 100%;
+    align-items: center;
+  }
+
+  .expanded-player-ytm .expanded-topbar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  /* 解開手機專用的 200% 雙頁滑動軌道，讓封面與歌詞各自直接佔據左右兩欄 */
+  .expanded-player-ytm .expanded-stage-viewport,
+  .expanded-player-ytm .expanded-stage-track {
+    display: contents;
+  }
+
+  .expanded-player-ytm .expanded-stage-slide--cover {
+    grid-column: 1;
+    grid-row: 2;
+    inline-size: 100%;
+    align-self: end;
+  }
+
+  .expanded-player-ytm .expanded-stage-slide--cover .track-cover--xl {
+    inline-size: min(230px, 22vw);
+    block-size: min(230px, 22vw);
+    border-radius: 18px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-meta-row,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-meta-row {
+    grid-column: 1;
+    grid-row: 3;
+    flex-direction: row;
+    text-align: left;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-timeline,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-timeline {
+    grid-column: 1;
+    grid-row: 4;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-controls-main,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-controls-main {
+    grid-column: 1;
+    grid-row: 5;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-volume-row,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-volume-row {
+    grid-column: 1;
+    grid-row: 6;
+    display: flex;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-tools-row,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-tools-row {
+    grid-column: 1;
+    grid-row: 7;
+  }
+
+  .expanded-player-ytm .expanded-stage-slide--lyrics {
+    grid-column: 2;
+    grid-row: 2 / -1;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+    align-self: stretch;
+  }
+
+  .expanded-player-ytm .expanded-lyrics-stage {
+    block-size: 100%;
+    max-block-size: calc(min(50rem, calc(100dvh - 2rem)) - 5.2rem);
+  }
+
+  .expanded-player-ytm .expanded-no-lyrics-stage {
+    block-size: 100%;
+    min-block-size: 280px;
+  }
+}
+
 /* 待播佇列視窗 */
 .queue-section-label {
   font-size: 0.76rem;

@@ -565,7 +565,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     <SyncedLyricsView
                       track={currentTrack}
                       currentTime={currentTime}
-                      active={isMobileExpanded && expandedViewMode === 'lyrics'}
+                      active={isMobileExpanded}
                       onSeekTo={onSeekTo}
                       onSaveLyrics={onSaveLyrics}
                       variant="player"
