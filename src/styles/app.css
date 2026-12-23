@@ -2174,6 +2174,7 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   align-items: center;
+  min-inline-size: 0;
   gap: 0.3rem;
 }
 
@@ -2181,18 +2182,26 @@ dialog::backdrop {
   font-size: 0.68rem;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
+/* v2.21.9：以絕對定位幾何中心旋轉垂直滑桿，根治 rotate(-90deg) 在窄欄內向右偏移 39px 歪斜問題 */
 .eq-slider-wrap {
-  display: grid;
-  place-items: center;
+  position: relative;
   block-size: 112px;
-  inline-size: 26px;
+  inline-size: 100%;
+  min-inline-size: 24px;
 }
 
 .eq-vertical-slider {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
   inline-size: 104px;
-  transform: rotate(-90deg);
+  block-size: 20px;
+  margin: 0;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  transform-origin: center center;
   accent-color: var(--accent);
   cursor: pointer;
 }
@@ -2201,6 +2210,7 @@ dialog::backdrop {
   font-size: 0.68rem;
   color: var(--text-muted);
   font-weight: 600;
+  text-align: center;
 }
 
 .ab-loop-row {
