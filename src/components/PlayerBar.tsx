@@ -107,12 +107,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
   const [expandedViewMode, setExpandedViewMode] = useState<'cover' | 'lyrics'>('cover');
   const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [swipeOffsetX, setSwipeOffsetX] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
   const dragStartXRef = useRef<number | null>(null);
   const dragStartTimeRef = useRef<number>(0);
-  const isDraggingRef = useRef(false);
+  const gestureAxisRef = useRef<'none' | 'down' | 'horizontal'>('none');
 
-  // v2.21.0：大播放器主舞台可自由切換「封面 / 歌詞」；同時支援下滑手勢收合
+  // v2.21.1：大播放器支援左右滑切換「圖片 / 歌詞」、下滑縮小播放器
   const lyricsText = currentTrack?.lyrics;
   const hasLyrics = useMemo(() => hasDisplayableLyrics(currentTrack), [lyricsText]); // eslint-disable-line react-hooks/exhaustive-deps
   const showExpandedLyrics = Boolean(currentTrack && onSaveLyrics && hasLyrics);
@@ -120,15 +121,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('input[type="range"], button, a, label')) return;
-    // 若使用者正在捲動歌詞區塊且未回到最頂端，則保留歌詞捲動、不攔截為下滑收合
-    const lyricsEl = target?.closest('.expanded-lyrics, .synced-lyrics-scroll') as HTMLElement | null;
-    if (lyricsEl && lyricsEl.scrollTop > 4) return;
     const touch = e.touches[0];
     if (!touch) return;
     dragStartYRef.current = touch.clientY;
     dragStartXRef.current = touch.clientX;
     dragStartTimeRef.current = Date.now();
-    isDraggingRef.current = false;
+    gestureAxisRef.current = 'none';
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -136,37 +134,71 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     const touch = e.touches[0];
     if (!touch) return;
     const dy = touch.clientY - dragStartYRef.current;
-    const dx = Math.abs(touch.clientX - dragStartXRef.current);
-    if (!isDraggingRef.current) {
-      // 必須明顯往下滑（非水平滑動、非往上滑）才開始跟手位移
-      if (dy > 12 && dy > dx * 1.2) {
-        isDraggingRef.current = true;
-      } else if (dy < -8 || dx > 18) {
+    const dx = touch.clientX - dragStartXRef.current;
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+
+    if (gestureAxisRef.current === 'none') {
+      if (absDx > 14 && absDx > absDy * 1.2) {
+        gestureAxisRef.current = 'horizontal';
+      } else if (dy > 12 && dy > absDx * 1.2) {
+        // 若使用者正在捲動歌詞區塊且未回到頂端，保留歌詞捲動、不觸發下滑縮小
+        const target = e.target as HTMLElement | null;
+        const lyricsEl = target?.closest('.expanded-lyrics, .synced-lyrics-scroll') as HTMLElement | null;
+        if (lyricsEl && lyricsEl.scrollTop > 4) {
+          dragStartYRef.current = null;
+          dragStartXRef.current = null;
+          return;
+        }
+        gestureAxisRef.current = 'down';
+      } else if (dy < -12) {
         dragStartYRef.current = null;
+        dragStartXRef.current = null;
         return;
       } else {
         return;
       }
     }
-    if (dy > 0) {
+
+    if (gestureAxisRef.current === 'down' && dy > 0) {
       setDragOffsetY(Math.min(dy, 280));
+    } else if (gestureAxisRef.current === 'horizontal') {
+      // 柔和阻尼跟手位移（最多 ±48px）
+      setSwipeOffsetX(Math.max(-48, Math.min(48, dx * 0.35)));
     }
   };
 
-  const handleTouchEnd = () => {
-    if (isDraggingRef.current) {
-      const elapsed = Math.max(1, Date.now() - dragStartTimeRef.current);
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const axis = gestureAxisRef.current;
+    const elapsed = Math.max(1, Date.now() - dragStartTimeRef.current);
+
+    if (axis === 'down') {
       const velocity = dragOffsetY / elapsed;
       if (dragOffsetY > 88 || (dragOffsetY > 45 && velocity > 0.35)) {
         setDragOffsetY(0);
+        setSwipeOffsetX(0);
         setIsMobileExpanded(false);
       } else {
         setDragOffsetY(0);
       }
+    } else if (axis === 'horizontal' && dragStartXRef.current !== null) {
+      const endX = e.changedTouches[0]?.clientX ?? dragStartXRef.current;
+      const totalDx = endX - dragStartXRef.current;
+      const velocityX = Math.abs(totalDx) / elapsed;
+      const triggered = Math.abs(totalDx) > 48 || (Math.abs(totalDx) > 26 && velocityX > 0.28);
+      if (triggered) {
+        if (totalDx < 0) {
+          setExpandedViewMode('lyrics');
+        } else {
+          setExpandedViewMode('cover');
+        }
+      }
+      setSwipeOffsetX(0);
     }
+
     dragStartYRef.current = null;
     dragStartXRef.current = null;
-    isDraggingRef.current = false;
+    gestureAxisRef.current = 'none';
   };
 
   const hasActiveAudioFx =
@@ -454,7 +486,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     opacity: Math.max(0.45, 1 - dragOffsetY / 380),
                     transition: 'none',
                   }
-                : undefined
+                : swipeOffsetX !== 0
+                  ? {
+                      transform: `translate3d(${swipeOffsetX}px, 0, 0)`,
+                      transition: 'none',
+                    }
+                  : undefined
             }
           >
             {/* 頂部：下滑收合手把 ＋ 左側收合箭頭 ＋ 中央「封面 | 歌詞」切換膠囊 */}
