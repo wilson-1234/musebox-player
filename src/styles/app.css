@@ -2955,8 +2955,9 @@ dialog::backdrop {
 
 .expanded-player-ytm .expanded-player {
   gap: 0.78rem;
-  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
-  touch-action: pan-x;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  will-change: transform, opacity;
+  touch-action: pan-y;
 }
 
 .expanded-drag-pill {
@@ -2985,8 +2986,10 @@ dialog::backdrop {
 }
 
 .expanded-mode-switch {
+  position: relative;
   justify-self: center;
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   align-items: center;
   padding: 3px;
   border-radius: 999px;
@@ -2994,7 +2997,26 @@ dialog::backdrop {
   border: 1px solid var(--border-subtle);
 }
 
+.expanded-mode-indicator {
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-start: 3px;
+  inline-size: calc(50% - 3px);
+  border-radius: 999px;
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.expanded-mode-switch.mode-lyrics .expanded-mode-indicator {
+  transform: translate3d(100%, 0, 0);
+}
+
 .expanded-mode-btn {
+  position: relative;
+  z-index: 1;
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -3003,13 +3025,39 @@ dialog::backdrop {
   padding: 0.32rem 1.05rem;
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  transition: color 0.2s ease;
 }
 
 .expanded-mode-btn.is-active {
-  background: var(--bg-surface, #ffffff);
   color: var(--text-primary);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+}
+
+/* v2.21.3：60fps 橫向雙頁滑動舞台（左頁封面、右頁歌詞） */
+.expanded-stage-viewport {
+  inline-size: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.expanded-stage-track {
+  display: flex;
+  inline-size: 200%;
+  align-items: center;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.expanded-stage-track.is-swiping {
+  transition: none;
+}
+
+.expanded-stage-slide {
+  flex: 0 0 50%;
+  inline-size: 50%;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .expanded-lyrics-stage {
@@ -3104,8 +3152,9 @@ dialog::backdrop {
     grid-template-rows: auto auto auto auto auto auto;
   }
 
-  .expanded-player-ytm .expanded-player > .expanded-cover-wrap,
-  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-cover-wrap {
+  .expanded-player-ytm .expanded-player > .expanded-stage-viewport,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-stage-viewport {
+    grid-column: 1;
     grid-row: 2 / -1;
   }
 

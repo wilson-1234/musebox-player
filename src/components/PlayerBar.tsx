@@ -108,17 +108,30 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const [expandedViewMode, setExpandedViewMode] = useState<'cover' | 'lyrics'>('cover');
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+  const [isClosingSheet, setIsClosingSheet] = useState(false);
   const dragStartYRef = useRef<number | null>(null);
   const dragStartXRef = useRef<number | null>(null);
   const dragStartTimeRef = useRef<number>(0);
   const gestureAxisRef = useRef<'none' | 'down' | 'horizontal'>('none');
 
-  // v2.21.1：大播放器支援左右滑切換「圖片 / 歌詞」、下滑縮小播放器
+  // v2.21.3：60fps 原生雙頁橫向跟手滑動切換「圖片 / 歌詞」＋ 彈性下滑縮小收合
   const lyricsText = currentTrack?.lyrics;
   const hasLyrics = useMemo(() => hasDisplayableLyrics(currentTrack), [lyricsText]); // eslint-disable-line react-hooks/exhaustive-deps
   const showExpandedLyrics = Boolean(currentTrack && onSaveLyrics && hasLyrics);
 
+  const dismissExpandedSmoothly = () => {
+    if (isClosingSheet) return;
+    setIsClosingSheet(true);
+    setDragOffsetY(0);
+    setSwipeOffsetX(0);
+    window.setTimeout(() => {
+      setIsClosingSheet(false);
+      setIsMobileExpanded(false);
+    }, 185);
+  };
+
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (isClosingSheet) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('input[type="range"], button, a, label')) return;
     const touch = e.touches[0];
@@ -139,10 +152,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     const absDy = Math.abs(dy);
 
     if (gestureAxisRef.current === 'none') {
-      if (absDx > 14 && absDx > absDy * 1.2) {
+      if (absDx > 10 && absDx > absDy * 1.15) {
         gestureAxisRef.current = 'horizontal';
-      } else if (dy > 12 && dy > absDx * 1.2) {
-        // 若使用者正在捲動歌詞區塊且未回到頂端，保留歌詞捲動、不觸發下滑縮小
+      } else if (dy > 10 && dy > absDx * 1.15) {
         const target = e.target as HTMLElement | null;
         const lyricsEl = target?.closest('.expanded-lyrics, .synced-lyrics-scroll') as HTMLElement | null;
         if (lyricsEl && lyricsEl.scrollTop > 4) {
@@ -161,10 +173,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     }
 
     if (gestureAxisRef.current === 'down' && dy > 0) {
-      setDragOffsetY(Math.min(dy, 280));
+      setDragOffsetY(Math.min(dy, 360));
     } else if (gestureAxisRef.current === 'horizontal') {
-      // 柔和阻尼跟手位移（最多 ±48px）
-      setSwipeOffsetX(Math.max(-48, Math.min(48, dx * 0.35)));
+      // 1:1 跟手拉動軌道，超出邊界時套用柔軟橡皮筋阻尼
+      const atLeftEdge = expandedViewMode === 'cover' && dx > 0;
+      const atRightEdge = expandedViewMode === 'lyrics' && dx < 0;
+      const clamped = atLeftEdge || atRightEdge ? dx * 0.24 : Math.max(-260, Math.min(260, dx));
+      setSwipeOffsetX(clamped);
     }
   };
 
@@ -174,10 +189,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
     if (axis === 'down') {
       const velocity = dragOffsetY / elapsed;
-      if (dragOffsetY > 88 || (dragOffsetY > 45 && velocity > 0.35)) {
-        setDragOffsetY(0);
-        setSwipeOffsetX(0);
-        setIsMobileExpanded(false);
+      if (dragOffsetY > 82 || (dragOffsetY > 40 && velocity > 0.32)) {
+        dismissExpandedSmoothly();
       } else {
         setDragOffsetY(0);
       }
@@ -185,7 +198,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       const endX = e.changedTouches[0]?.clientX ?? dragStartXRef.current;
       const totalDx = endX - dragStartXRef.current;
       const velocityX = Math.abs(totalDx) / elapsed;
-      const triggered = Math.abs(totalDx) > 48 || (Math.abs(totalDx) > 26 && velocityX > 0.28);
+      const triggered = Math.abs(totalDx) > 52 || (Math.abs(totalDx) > 24 && velocityX > 0.25);
       if (triggered) {
         if (totalDx < 0) {
           setExpandedViewMode('lyrics');
@@ -461,46 +474,49 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         </div>
       </footer>
 
-      {/* v2.21.0：YouTube Music 風格展開播放面板（上方 封面/歌詞 切換、下滑收合、底下三功能方塊） */}
+      {/* v2.21.3：YouTube Music 風格展開播放面板（60fps 橫向雙頁滑動 圖片/歌詞 ＋ 彈性下滑縮小） */}
       <ModalDialog
         isOpen={isMobileExpanded && Boolean(currentTrack)}
         onClose={() => {
           setDragOffsetY(0);
+          setSwipeOffsetX(0);
+          setIsClosingSheet(false);
           setIsMobileExpanded(false);
         }}
         title={isEn ? 'Now Playing' : '正在播放'}
         maxWidth={expandedViewMode === 'lyrics' && showExpandedLyrics ? '32rem' : '28rem'}
-        className={`expanded-player-dialog expanded-player-ytm${expandedViewMode === 'lyrics' && showExpandedLyrics ? ' has-lyrics' : ''}`}
+        className={`expanded-player-dialog expanded-player-ytm${expandedViewMode === 'lyrics' && showExpandedLyrics ? ' has-lyrics' : ''}${isClosingSheet ? ' is-closing' : ''}`}
       >
         {currentTrack && (
           <div
-            className={`expanded-player ${expandedViewMode === 'lyrics' && showExpandedLyrics ? 'has-lyrics' : ''}`}
+            className={`expanded-player ${expandedViewMode === 'lyrics' && showExpandedLyrics ? 'has-lyrics' : ''} ${dragOffsetY > 0 ? 'is-dragging-down' : ''}`}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
             onTouchCancel={handleTouchEnd}
             style={
-              dragOffsetY > 0
+              isClosingSheet
                 ? {
-                    transform: `translate3d(0, ${dragOffsetY}px, 0)`,
-                    opacity: Math.max(0.45, 1 - dragOffsetY / 380),
-                    transition: 'none',
+                    transform: 'translate3d(0, 72vh, 0) scale(0.92)',
+                    opacity: 0,
+                    transition: 'transform 0.19s cubic-bezier(0.32, 0, 0.67, 0), opacity 0.18s ease',
                   }
-                : swipeOffsetX !== 0
+                : dragOffsetY > 0
                   ? {
-                      transform: `translate3d(${swipeOffsetX}px, 0, 0)`,
+                      transform: `translate3d(0, ${dragOffsetY}px, 0) scale(${Math.max(0.93, 1 - dragOffsetY / 2600)})`,
+                      opacity: Math.max(0.5, 1 - dragOffsetY / 420),
                       transition: 'none',
                     }
                   : undefined
             }
           >
-            {/* 頂部：下滑收合手把 ＋ 左側收合箭頭 ＋ 中央「封面 | 歌詞」切換膠囊 */}
+            {/* 頂部：下滑收合手把 ＋ 左側收合箭頭 ＋ 中央「圖片 | 歌詞」滑動切換膠囊 */}
             <div className="expanded-drag-pill" aria-hidden="true" />
             <div className="expanded-topbar">
               <button
                 type="button"
                 className="icon-btn expanded-collapse-btn"
-                onClick={() => setIsMobileExpanded(false)}
+                onClick={dismissExpandedSmoothly}
                 aria-label={isEn ? 'Collapse Player' : '收合播放面板'}
                 title={isEn ? 'Collapse Player' : '收合播放面板'}
               >
@@ -508,10 +524,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               </button>
 
               <div
-                className="expanded-mode-switch"
+                className={`expanded-mode-switch mode-${expandedViewMode}`}
                 role="tablist"
-                aria-label={isEn ? 'Switch Cover or Lyrics' : '切換封面或歌詞'}
+                aria-label={isEn ? 'Switch Cover or Lyrics' : '切換圖片或歌詞'}
               >
+                <span className="expanded-mode-indicator" aria-hidden="true" />
                 <button
                   type="button"
                   role="tab"
@@ -535,41 +552,51 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               <div className="expanded-topbar-spacer" aria-hidden="true" />
             </div>
 
-            {/* 主舞台：封面圖案 或 動態歌詞 */}
-            <div className={`expanded-cover-wrap ${expandedViewMode === 'lyrics' ? 'expanded-cover-wrap--landscape-only' : ''}`}>
-              <TrackCover track={currentTrack} size="xl" isPlaying={isPlaying} />
-            </div>
-
-            {expandedViewMode === 'lyrics' && (
-              showExpandedLyrics && onSaveLyrics ? (
-                <SyncedLyricsView
-                  track={currentTrack}
-                  currentTime={currentTime}
-                  active={isMobileExpanded && expandedViewMode === 'lyrics'}
-                  onSeekTo={onSeekTo}
-                  onSaveLyrics={onSaveLyrics}
-                  variant="player"
-                  className="expanded-lyrics expanded-lyrics-stage"
-                />
-              ) : (
-                <div className="expanded-no-lyrics expanded-no-lyrics-stage">
-                  <span>{isEn ? 'No Lyrics' : '暫無歌詞'}</span>
-                  <div className="expanded-no-lyrics-actions">
-                    {onOpenLyrics && (
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenLyrics}>
-                        {isEn ? 'Import .lrc' : '匯入 .lrc'}
-                      </button>
-                    )}
-                    {onImportLyricsPack && (
-                      <LyricsPackImportButton
-                        onImport={onImportLyricsPack}
-                        className="btn btn-secondary btn-sm file-label-btn"
-                      />
-                    )}
+            {/* 主舞台：60fps 橫向雙頁軌道（左頁封面、右頁歌詞，左右滑 1:1 真實跟手過場） */}
+            <div className="expanded-stage-viewport">
+              <div
+                className={`expanded-stage-track ${swipeOffsetX !== 0 ? 'is-swiping' : ''}`}
+                style={{
+                  transform: `translate3d(calc(${expandedViewMode === 'lyrics' ? '-50%' : '0%'} + ${swipeOffsetX}px), 0, 0)`,
+                }}
+              >
+                <div className="expanded-stage-slide expanded-stage-slide--cover">
+                  <div className="expanded-cover-wrap">
+                    <TrackCover track={currentTrack} size="xl" isPlaying={isPlaying} />
                   </div>
                 </div>
-              )
-            )}
+                <div className="expanded-stage-slide expanded-stage-slide--lyrics">
+                  {showExpandedLyrics && onSaveLyrics ? (
+                    <SyncedLyricsView
+                      track={currentTrack}
+                      currentTime={currentTime}
+                      active={isMobileExpanded && expandedViewMode === 'lyrics'}
+                      onSeekTo={onSeekTo}
+                      onSaveLyrics={onSaveLyrics}
+                      variant="player"
+                      className="expanded-lyrics expanded-lyrics-stage"
+                    />
+                  ) : (
+                    <div className="expanded-no-lyrics expanded-no-lyrics-stage">
+                      <span>{isEn ? 'No Lyrics' : '暫無歌詞'}</span>
+                      <div className="expanded-no-lyrics-actions">
+                        {onOpenLyrics && (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenLyrics}>
+                            {isEn ? 'Import .lrc' : '匯入 .lrc'}
+                          </button>
+                        )}
+                        {onImportLyricsPack && (
+                          <LyricsPackImportButton
+                            onImport={onImportLyricsPack}
+                            className="btn btn-secondary btn-sm file-label-btn"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
 
             <div className="expanded-meta-row">
               <div className="expanded-meta-text">
