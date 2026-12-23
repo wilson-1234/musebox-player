@@ -892,6 +892,18 @@ select {
   }
 }
 
+/* v2.19.5：手機版歌曲清單隱藏左邊音符封面與右邊愛心，把空間讓給歌名（迷你播放器保留不動） */
+@media (max-width: 860px) {
+  .track-row .track-col-main > .track-cover,
+  .track-row .track-col-actions .fav-btn {
+    display: none !important;
+  }
+
+  .track-row .track-col-main {
+    padding-inline-start: 0.35rem;
+  }
+}
+
 /* 手機單曲操作選單 Action Sheet */
 .action-sheet-list {
   display: flex;

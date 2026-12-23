@@ -584,6 +584,27 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
                   : '待同步'}
             </p>
 
+            <button
+              type="button"
+              className="action-sheet-btn"
+              onClick={() => {
+                const target = menuTrack;
+                setMenuTrackId(null);
+                onToggleFavorite(target);
+              }}
+            >
+              <Heart size={18} fill={menuTrack.isFavorite ? 'currentColor' : 'none'} />
+              <span>
+                {menuTrack.isFavorite
+                  ? locale === 'en'
+                    ? 'Remove from Favorites'
+                    : '取消我的最愛'
+                  : locale === 'en'
+                    ? 'Add to Favorites'
+                    : '加入我的最愛'}
+              </span>
+            </button>
+
             {onPlayNext && (
               <button
                 type="button"
