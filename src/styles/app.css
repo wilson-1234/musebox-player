@@ -3224,10 +3224,10 @@ dialog::backdrop {
   .expanded-player-ytm .expanded-player.has-lyrics {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    /* Row 1: topbar；Row 2 & 9: 上下彈性留白置中；Row 3~8: 封面與控制列各自 auto 絕不裁切 */
-    grid-template-rows: auto minmax(0, 1fr) auto auto auto auto auto auto minmax(0, 1fr);
-    column-gap: 2rem;
-    row-gap: 0.65rem;
+    /* v2.21.10：加大封面與舒展間距，讓播放器飽滿佔滿左半邊視覺空間 */
+    grid-template-rows: auto minmax(0, 0.25fr) auto auto auto auto auto auto minmax(0, 0.35fr);
+    column-gap: 2.2rem;
+    row-gap: 1rem;
     block-size: 100%;
     align-items: center;
   }
@@ -3251,10 +3251,24 @@ dialog::backdrop {
   }
 
   .expanded-player-ytm .expanded-stage-slide--cover .track-cover--xl {
-    inline-size: min(210px, 26dvh);
-    block-size: min(210px, 26dvh);
-    border-radius: 18px;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+    inline-size: min(310px, 38dvh);
+    block-size: min(310px, 38dvh);
+    border-radius: 22px;
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.22);
+  }
+
+  .expanded-player-ytm .expanded-title {
+    font-size: 1.26rem;
+  }
+
+  .expanded-player-ytm .play-hero-btn--lg {
+    inline-size: 58px;
+    block-size: 58px;
+  }
+
+  .expanded-player-ytm .expanded-tool-tile {
+    padding: 0.85rem 0.5rem;
+    font-size: 0.82rem;
   }
 
   .expanded-player-ytm .expanded-player > .expanded-meta-row,
