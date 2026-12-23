@@ -429,6 +429,31 @@ export function useAudioPlayer({
     setShuffledQueueIds((prev) => prev.filter((id) => id !== trackId));
   }, []);
 
+  const reorderUpcomingQueue = useCallback(
+    (fromTrackId: string, toTrackId: string) => {
+      if (fromTrackId === toTrackId) return;
+      const moveInList = (list: string[]) => {
+        const curIdx = currentTrackId ? list.indexOf(currentTrackId) : -1;
+        const startOffset = curIdx >= 0 ? curIdx + 1 : 0;
+        const head = list.slice(0, startOffset);
+        const upcoming = list.slice(startOffset);
+        const oldIdx = upcoming.indexOf(fromTrackId);
+        const newIdx = upcoming.indexOf(toTrackId);
+        if (oldIdx < 0 || newIdx < 0) return list;
+        const nextUpcoming = [...upcoming];
+        const [moved] = nextUpcoming.splice(oldIdx, 1);
+        nextUpcoming.splice(newIdx, 0, moved);
+        return [...head, ...nextUpcoming];
+      };
+      if (isShuffle) {
+        setShuffledQueueIds(moveInList);
+      } else {
+        setBaseQueueIds(moveInList);
+      }
+    },
+    [currentTrackId, isShuffle]
+  );
+
   const clearUpcomingQueue = useCallback(() => {
     if (!currentTrackId) {
       setBaseQueueIds([]);
@@ -1048,6 +1073,7 @@ export function useAudioPlayer({
     insertPlayNext,
     enqueueTracks,
     removeFromQueue,
+    reorderUpcomingQueue,
     clearUpcomingQueue,
     jumpToQueueTrack,
     syncQueueOrder,

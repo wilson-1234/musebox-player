@@ -2944,6 +2944,203 @@ dialog::backdrop {
   }
 }
 
+/* ===================== v2.21.0：YouTube Music 風格展開播放面板（上方 圖片/歌詞 切換 ＋ 下滑收合 ＋ 底部三功能方塊） ===================== */
+.modal-dialog.expanded-player-ytm .modal-header {
+  display: none;
+}
+
+.modal-dialog.expanded-player-ytm .modal-body {
+  padding: 0.65rem 1.05rem 1.05rem;
+}
+
+.expanded-player-ytm .expanded-player {
+  gap: 0.78rem;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
+  touch-action: pan-x;
+}
+
+.expanded-drag-pill {
+  inline-size: 2.6rem;
+  block-size: 4px;
+  border-radius: 999px;
+  background: var(--border-strong, rgba(100, 116, 139, 0.3));
+  margin-block-end: -0.25rem;
+}
+
+.expanded-topbar {
+  display: grid;
+  grid-template-columns: 2.25rem 1fr 2.25rem;
+  align-items: center;
+  inline-size: 100%;
+  gap: 0.5rem;
+}
+
+.expanded-collapse-btn {
+  justify-self: start;
+}
+
+.expanded-topbar-spacer {
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+}
+
+.expanded-mode-switch {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg-surface-hover, rgba(15, 23, 42, 0.06));
+  border: 1px solid var(--border-subtle);
+}
+
+.expanded-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.32rem 1.05rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.expanded-mode-btn.is-active {
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-primary);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+}
+
+.expanded-lyrics-stage {
+  inline-size: 100%;
+  block-size: min(260px, 34dvh);
+  min-block-size: 180px;
+  overflow: hidden;
+  border-radius: 14px;
+  touch-action: pan-y;
+}
+
+.expanded-no-lyrics-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  inline-size: 100%;
+  min-block-size: 210px;
+  border-radius: 16px;
+  background: var(--bg-surface-hover, rgba(15, 23, 42, 0.04));
+  border: 1px dashed var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.expanded-no-lyrics-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+/* 底部三功能方塊（均分三欄，取代舊版文字收合鈕） */
+.expanded-tools-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+  inline-size: 100%;
+  margin-block-start: 0.15rem;
+}
+
+.expanded-tool-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.62rem 0.35rem;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.expanded-tool-tile:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--accent);
+}
+
+.expanded-tool-tile:active {
+  transform: scale(0.97);
+}
+
+.expanded-tool-tile.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+/* 手機橫屏雙欄相容：讓 topbar 跨滿或收進右欄最上方 */
+@media (orientation: landscape) and (max-height: 540px) {
+  .expanded-player-ytm .expanded-drag-pill {
+    display: none;
+  }
+
+  .expanded-player-ytm .expanded-topbar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin-block-end: 0.1rem;
+  }
+
+  .expanded-player-ytm .expanded-player,
+  .expanded-player-ytm .expanded-player.has-lyrics {
+    grid-template-rows: auto auto auto auto auto auto;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-cover-wrap,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-cover-wrap {
+    grid-row: 2 / -1;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-meta-row,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-meta-row {
+    grid-row: 2;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-timeline,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-timeline {
+    grid-row: 3;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-controls-main,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-controls-main {
+    grid-row: 4;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-volume-row,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-volume-row {
+    grid-row: 5;
+  }
+
+  .expanded-player-ytm .expanded-player > .expanded-tools-row,
+  .expanded-player-ytm .expanded-player.has-lyrics > .expanded-tools-row {
+    grid-row: 6;
+  }
+
+  .expanded-player-ytm .expanded-tool-tile {
+    flex-direction: row;
+    padding: 0.42rem 0.45rem;
+    font-size: 0.74rem;
+  }
+}
+
 /* 待播佇列視窗 */
 .queue-section-label {
   font-size: 0.76rem;

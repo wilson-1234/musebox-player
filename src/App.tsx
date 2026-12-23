@@ -2568,6 +2568,7 @@ export const App: React.FC = () => {
         isPlaying={player.isPlaying}
         onJumpToTrack={player.jumpToQueueTrack}
         onRemoveFromQueue={player.removeFromQueue}
+        onReorderUpcoming={player.reorderUpcomingQueue}
         onClearUpcoming={player.clearUpcomingQueue}
       />
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   FileText,
@@ -105,10 +105,69 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const { locale, t, langLabel } = useI18n();
   const isEn = locale === 'en';
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
-  // v1.21：只在放大播放器顯示動態歌詞；迷你播放列維持精簡，方便切歌與暫停
+  const [expandedViewMode, setExpandedViewMode] = useState<'cover' | 'lyrics'>('cover');
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragStartXRef = useRef<number | null>(null);
+  const dragStartTimeRef = useRef<number>(0);
+  const isDraggingRef = useRef(false);
+
+  // v2.21.0：大播放器主舞台可自由切換「封面 / 歌詞」；同時支援下滑手勢收合
   const lyricsText = currentTrack?.lyrics;
   const hasLyrics = useMemo(() => hasDisplayableLyrics(currentTrack), [lyricsText]); // eslint-disable-line react-hooks/exhaustive-deps
   const showExpandedLyrics = Boolean(currentTrack && onSaveLyrics && hasLyrics);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input[type="range"], button, a, label')) return;
+    // 若使用者正在捲動歌詞區塊且未回到最頂端，則保留歌詞捲動、不攔截為下滑收合
+    const lyricsEl = target?.closest('.expanded-lyrics, .synced-lyrics-scroll') as HTMLElement | null;
+    if (lyricsEl && lyricsEl.scrollTop > 4) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    dragStartYRef.current = touch.clientY;
+    dragStartXRef.current = touch.clientX;
+    dragStartTimeRef.current = Date.now();
+    isDraggingRef.current = false;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null || dragStartXRef.current === null) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const dy = touch.clientY - dragStartYRef.current;
+    const dx = Math.abs(touch.clientX - dragStartXRef.current);
+    if (!isDraggingRef.current) {
+      // 必須明顯往下滑（非水平滑動、非往上滑）才開始跟手位移
+      if (dy > 12 && dy > dx * 1.2) {
+        isDraggingRef.current = true;
+      } else if (dy < -8 || dx > 18) {
+        dragStartYRef.current = null;
+        return;
+      } else {
+        return;
+      }
+    }
+    if (dy > 0) {
+      setDragOffsetY(Math.min(dy, 280));
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (isDraggingRef.current) {
+      const elapsed = Math.max(1, Date.now() - dragStartTimeRef.current);
+      const velocity = dragOffsetY / elapsed;
+      if (dragOffsetY > 88 || (dragOffsetY > 45 && velocity > 0.35)) {
+        setDragOffsetY(0);
+        setIsMobileExpanded(false);
+      } else {
+        setDragOffsetY(0);
+      }
+    }
+    dragStartYRef.current = null;
+    dragStartXRef.current = null;
+    isDraggingRef.current = false;
+  };
 
   const hasActiveAudioFx =
     eqEnabled || playbackRate !== 1.0 || abLoop.a !== null || sleepTimerMode !== 'off';
@@ -370,24 +429,112 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         </div>
       </footer>
 
-      {/* Android 手機端全螢幕展開播放面板 */}
+      {/* v2.21.0：YouTube Music 風格展開播放面板（上方 封面/歌詞 切換、下滑收合、底下三功能方塊） */}
       <ModalDialog
         isOpen={isMobileExpanded && Boolean(currentTrack)}
-        onClose={() => setIsMobileExpanded(false)}
+        onClose={() => {
+          setDragOffsetY(0);
+          setIsMobileExpanded(false);
+        }}
         title={isEn ? 'Now Playing' : '正在播放'}
-        maxWidth={showExpandedLyrics ? '32rem' : '28rem'}
-        className={showExpandedLyrics ? 'expanded-player-dialog has-lyrics' : 'expanded-player-dialog'}
+        maxWidth={expandedViewMode === 'lyrics' && showExpandedLyrics ? '32rem' : '28rem'}
+        className={`expanded-player-dialog expanded-player-ytm${expandedViewMode === 'lyrics' && showExpandedLyrics ? ' has-lyrics' : ''}`}
       >
         {currentTrack && (
-          <div className={`expanded-player ${showExpandedLyrics ? 'has-lyrics' : ''}`}>
-            <div className={`expanded-cover-wrap ${showExpandedLyrics ? 'expanded-cover-wrap--landscape-only' : ''}`}>
+          <div
+            className={`expanded-player ${expandedViewMode === 'lyrics' && showExpandedLyrics ? 'has-lyrics' : ''}`}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchEnd}
+            style={
+              dragOffsetY > 0
+                ? {
+                    transform: `translate3d(0, ${dragOffsetY}px, 0)`,
+                    opacity: Math.max(0.45, 1 - dragOffsetY / 380),
+                    transition: 'none',
+                  }
+                : undefined
+            }
+          >
+            {/* 頂部：下滑收合手把 ＋ 左側收合箭頭 ＋ 中央「封面 | 歌詞」切換膠囊 */}
+            <div className="expanded-drag-pill" aria-hidden="true" />
+            <div className="expanded-topbar">
+              <button
+                type="button"
+                className="icon-btn expanded-collapse-btn"
+                onClick={() => setIsMobileExpanded(false)}
+                aria-label={isEn ? 'Collapse Player' : '收合播放面板'}
+                title={isEn ? 'Collapse Player' : '收合播放面板'}
+              >
+                <ChevronDown size={22} />
+              </button>
+
+              <div
+                className="expanded-mode-switch"
+                role="tablist"
+                aria-label={isEn ? 'Switch Cover or Lyrics' : '切換封面或歌詞'}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={expandedViewMode === 'cover'}
+                  className={`expanded-mode-btn ${expandedViewMode === 'cover' ? 'is-active' : ''}`}
+                  onClick={() => setExpandedViewMode('cover')}
+                >
+                  {isEn ? 'Cover' : '圖片'}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={expandedViewMode === 'lyrics'}
+                  className={`expanded-mode-btn ${expandedViewMode === 'lyrics' ? 'is-active' : ''}`}
+                  onClick={() => setExpandedViewMode('lyrics')}
+                >
+                  {isEn ? 'Lyrics' : '歌詞'}
+                </button>
+              </div>
+
+              <div className="expanded-topbar-spacer" aria-hidden="true" />
+            </div>
+
+            {/* 主舞台：封面圖案 或 動態歌詞 */}
+            <div className={`expanded-cover-wrap ${expandedViewMode === 'lyrics' ? 'expanded-cover-wrap--landscape-only' : ''}`}>
               <TrackCover track={currentTrack} size="xl" isPlaying={isPlaying} />
             </div>
 
+            {expandedViewMode === 'lyrics' && (
+              showExpandedLyrics && onSaveLyrics ? (
+                <SyncedLyricsView
+                  track={currentTrack}
+                  currentTime={currentTime}
+                  active={isMobileExpanded && expandedViewMode === 'lyrics'}
+                  onSeekTo={onSeekTo}
+                  onSaveLyrics={onSaveLyrics}
+                  variant="player"
+                  className="expanded-lyrics expanded-lyrics-stage"
+                />
+              ) : (
+                <div className="expanded-no-lyrics expanded-no-lyrics-stage">
+                  <span>{isEn ? 'No Lyrics' : '暫無歌詞'}</span>
+                  <div className="expanded-no-lyrics-actions">
+                    {onOpenLyrics && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenLyrics}>
+                        {isEn ? 'Import .lrc' : '匯入 .lrc'}
+                      </button>
+                    )}
+                    {onImportLyricsPack && (
+                      <LyricsPackImportButton
+                        onImport={onImportLyricsPack}
+                        className="btn btn-secondary btn-sm file-label-btn"
+                      />
+                    )}
+                  </div>
+                </div>
+              )
+            )}
+
             <div className="expanded-meta-row">
-              {showExpandedLyrics && (
-                <TrackCover track={currentTrack} size="lg" isPlaying={isPlaying} />
-              )}
               <div className="expanded-meta-text">
                 <h2 className="expanded-title">
                   <MarqueeText text={currentTrack.title} mode="always" />
@@ -425,33 +572,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 )}
               </div>
             </div>
-
-            {showExpandedLyrics && onSaveLyrics ? (
-              <SyncedLyricsView
-                track={currentTrack}
-                currentTime={currentTime}
-                active={isMobileExpanded}
-                onSeekTo={onSeekTo}
-                onSaveLyrics={onSaveLyrics}
-                variant="player"
-                className="expanded-lyrics"
-              />
-            ) : (
-              <div className="expanded-no-lyrics">
-                <span>{isEn ? 'No Lyrics' : '暫無歌詞'}</span>
-                {onOpenLyrics && (
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenLyrics}>
-                    {isEn ? 'Import .lrc' : '匯入 .lrc'}
-                  </button>
-                )}
-                {onImportLyricsPack && (
-                  <LyricsPackImportButton
-                    onImport={onImportLyricsPack}
-                    className="btn btn-ghost btn-sm file-label-btn"
-                  />
-                )}
-              </div>
-            )}
 
             <div className="expanded-timeline">
               <input
@@ -562,51 +682,45 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               />
             </div>
 
-            <div className="expanded-tools-row">
+            {/* 最底下：三個均分功能方塊（動態歌詞／音效定時／待播佇列） */}
+            <div className="expanded-tools-row expanded-tools-tiles">
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="expanded-tool-tile"
                 onClick={onOpenLyrics}
               >
-                <FileText size={15} />
-                {isEn ? 'Synced Lyrics' : '動態歌詞'}
+                <FileText size={16} />
+                <span>{isEn ? 'Synced Lyrics' : '動態歌詞'}</span>
               </button>
               <button
                 type="button"
-                className={`btn btn-sm ${hasActiveAudioFx ? 'btn-primary' : 'btn-secondary'}`}
+                className={`expanded-tool-tile ${hasActiveAudioFx ? 'is-active' : ''}`}
                 onClick={onOpenEqualizer}
               >
-                <Sliders size={15} />
-                {sleepTimerMode === 'countdown'
-                  ? isEn
-                    ? `Timer ${formatDuration(sleepRemainingSec)}`
-                    : `定時 ${formatDuration(sleepRemainingSec)}`
-                  : playbackRate !== 1.0
+                <Sliders size={16} />
+                <span>
+                  {sleepTimerMode === 'countdown'
                     ? isEn
-                      ? `EQ (${playbackRate}x)`
-                      : `音效 (${playbackRate}x)`
-                    : isEn
-                      ? 'EQ / Timer'
-                      : '音效／定時'}
+                      ? `Timer ${formatDuration(sleepRemainingSec)}`
+                      : `定時 ${formatDuration(sleepRemainingSec)}`
+                    : playbackRate !== 1.0
+                      ? isEn
+                        ? `EQ (${playbackRate}x)`
+                        : `音效 (${playbackRate}x)`
+                      : isEn
+                        ? 'EQ / Timer'
+                        : '音效／定時'}
+                </span>
               </button>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="expanded-tool-tile"
                 onClick={onOpenQueue}
               >
-                <ListOrdered size={15} />
-                {isEn ? 'Up Next' : '待播佇列'}
+                <ListOrdered size={16} />
+                <span>{isEn ? 'Up Next' : '待播佇列'}</span>
               </button>
             </div>
-
-            <button
-              type="button"
-              className="btn btn-ghost full-width"
-              onClick={() => setIsMobileExpanded(false)}
-            >
-              <ChevronDown size={18} />
-              {isEn ? 'Collapse Player' : '收合播放面板'}
-            </button>
           </div>
         )}
       </ModalDialog>
