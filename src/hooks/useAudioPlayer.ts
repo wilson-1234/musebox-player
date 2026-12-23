@@ -501,11 +501,15 @@ export function useAudioPlayer({
       return;
     }
 
-    if (audio.paused) {
+    if (audio.paused || !isPlaying) {
       waitingAutoplayGestureRef.current = false;
       eqEngineRef.current?.resumeIfNeeded();
-      if (audio.error || !audio.src) {
-        const resumePos = pendingSeekSecRef.current ?? currentTime;
+      const resumePos =
+        pendingSeekSecRef.current ??
+        (Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : currentTime);
+
+      // v2.21.2：若音訊出錯、無來源、或 WebView 背景回收導致 readyState < 2（假死），直接重載續播
+      if (audio.error || !audio.src || audio.readyState < 2) {
         await loadAndPlayTrack(currentTrackId, true, { startTime: resumePos });
         return;
       }
@@ -519,17 +523,22 @@ export function useAudioPlayer({
           setCurrentTime(target);
           pendingSeekSecRef.current = null;
         }
-        await audio.play();
+        // v2.21.2：防止 Android WebView MediaCodec 死鎖導致 audio.play() 永遠 pending（1.8 秒超時即強制重載自癒）
+        await Promise.race([
+          audio.play(),
+          new Promise<never>((_, reject) =>
+            window.setTimeout(() => reject(new Error('play_timeout')), 1800)
+          ),
+        ]);
         setIsPlaying(true);
       } catch {
-        const resumePos = pendingSeekSecRef.current ?? currentTime;
         await loadAndPlayTrack(currentTrackId, true, { startTime: resumePos });
       }
     } else {
       audio.pause();
       setIsPlaying(false);
     }
-  }, [allTracks, currentTime, currentTrackId, isShuffle, loadAndPlayTrack, playTrackFromList]);
+  }, [allTracks, currentTime, currentTrackId, isPlaying, isShuffle, loadAndPlayTrack, playTrackFromList]);
 
   const seekTo = useCallback(
     (targetSeconds: number) => {
@@ -706,7 +715,16 @@ export function useAudioPlayer({
     const audio = audioRef.current;
     if (!audio) return;
 
+    let stallTimer: number | null = null;
+    const clearStallTimer = () => {
+      if (stallTimer !== null) {
+        window.clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+
     const handleTimeUpdate = () => {
+      clearStallTimer();
       const t = audio.currentTime || 0;
       if (abLoop.a !== null && abLoop.b !== null && abLoop.b > abLoop.a + 0.5 && t >= abLoop.b) {
         audio.currentTime = abLoop.a;
@@ -733,12 +751,43 @@ export function useAudioPlayer({
       }
     };
     const handlePlay = () => {
+      clearStallTimer();
       consecutiveErrorRef.current = 0;
       eqEngineRef.current?.resumeIfNeeded();
       setIsPlaying(true);
     };
-    const handlePause = () => setIsPlaying(false);
-    const handleEnded = () => playNext(true);
+    const handlePause = () => {
+      clearStallTimer();
+      setIsPlaying(false);
+    };
+    const handleEnded = () => {
+      clearStallTimer();
+      playNext(true);
+    };
+    // v2.21.2：播到一半若因串流／WebView 管線卡死停在 waiting/stalled 超過 4.5 秒，自動原地重連續播
+    const handleStallOrWaiting = () => {
+      if (audio.paused || !audio.src || !currentTrackId) return;
+      if (stallTimer !== null) return;
+      const stalledPos = audio.currentTime;
+      stallTimer = window.setTimeout(() => {
+        stallTimer = null;
+        if (audio.paused || !audio.src || !currentTrackId) return;
+        const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+        if (dur > 0 && stalledPos >= dur - 2) return;
+        if (Math.abs(audio.currentTime - stalledPos) > 0.25) return;
+        const recovery = midPlayRecoveryRef.current;
+        if (recovery.trackId === currentTrackId && recovery.count < 2) {
+          recovery.count += 1;
+          console.warn('[Echo] stalled recovery at', stalledPos.toFixed(1));
+          const src = audio.src;
+          pendingSeekSecRef.current = stalledPos;
+          audio.src = src;
+          audio.load();
+          eqEngineRef.current?.resumeIfNeeded();
+          void audio.play().catch(() => setIsPlaying(false));
+        }
+      }, 4500);
+    };
     const handleError = () => {
       if (!audio.src) return;
       const code = audio.error?.code;
@@ -781,16 +830,23 @@ export function useAudioPlayer({
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
     audio.addEventListener('play', handlePlay);
+    audio.addEventListener('playing', clearStallTimer);
     audio.addEventListener('pause', handlePause);
     audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('stalled', handleStallOrWaiting);
+    audio.addEventListener('waiting', handleStallOrWaiting);
     audio.addEventListener('error', handleError);
 
     return () => {
+      clearStallTimer();
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.removeEventListener('play', handlePlay);
+      audio.removeEventListener('playing', clearStallTimer);
       audio.removeEventListener('pause', handlePause);
       audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('stalled', handleStallOrWaiting);
+      audio.removeEventListener('waiting', handleStallOrWaiting);
       audio.removeEventListener('error', handleError);
     };
   }, [abLoop.a, abLoop.b, currentTrack, currentTrackId, onDurationResolved, onPlaybackError, playNext]);

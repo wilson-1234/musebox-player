@@ -57,11 +57,12 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
   const isEn = locale === 'en';
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
 
+  // v2.21.2：僅在使用者真的開啟 EQ 時才綁定 Web Audio AudioContext，避免開睡眠定時器或倍速時就永久接管 <audio>（大幅降低手機背景斷播風險）
   useEffect(() => {
-    if (isOpen && hasCurrentTrack) {
+    if (isOpen && hasCurrentTrack && eqSettings.enabled) {
       setAnalyser(ensureAudioGraphAttached());
     }
-  }, [isOpen, hasCurrentTrack, ensureAudioGraphAttached]);
+  }, [isOpen, hasCurrentTrack, eqSettings.enabled, ensureAudioGraphAttached]);
 
   return (
     <ModalDialog

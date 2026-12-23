@@ -139,6 +139,12 @@ export class AudioEqualizerEngine {
       this.compressor = compressor;
       this.analyser = analyser;
       this.attachedAudio = audio;
+      ctx.onstatechange = () => {
+        const st = ctx.state as string;
+        if ((st === 'suspended' || st === 'interrupted') && this.attachedAudio && !this.attachedAudio.paused) {
+          void ctx.resume().catch(() => {});
+        }
+      };
       return true;
     } catch {
       return false;
@@ -155,7 +161,9 @@ export class AudioEqualizerEngine {
   }
 
   public resumeIfNeeded(): void {
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (!this.ctx) return;
+    const st = this.ctx.state as string;
+    if (st === 'suspended' || st === 'interrupted') {
       void this.ctx.resume().catch(() => {});
     }
   }
