@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
+  Edit3,
   FileText,
   Heart,
   ListOrdered,
@@ -55,6 +56,7 @@ interface PlayerBarProps {
   onToggleMute: () => void;
   onToggleFavorite?: (track: Track) => void;
   onAddToPlaylist?: (track: Track) => void;
+  onEditTrack?: (track: Track) => void;
   onOpenLyrics?: () => void;
   /** v1.21：放大播放器內嵌動態歌詞（時間校正會寫回歌詞） */
   onSaveLyrics?: (trackId: string, lyricsText: string, options?: { silent?: boolean }) => Promise<void>;
@@ -96,6 +98,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleMute,
   onToggleFavorite,
   onAddToPlaylist,
+  onEditTrack,
   onOpenLyrics,
   onSaveLyrics,
   onImportLyricsPack,
@@ -399,7 +402,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             </div>
           </div>
 
-          {/* 右側：進階工具（歌詞 / 等化器 / 佇列）與音量控制（桌面版顯示） */}
+          {/* 右側：編輯歌曲 / 待播佇列與音量控制（桌面版顯示） */}
           <div className="player-volume desktop-only">
             {sleepTimerMode !== 'off' && (
               <button
@@ -417,26 +420,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onOpenLyrics}
-              disabled={!currentTrack}
-              aria-label="開啟同步動態歌詞"
-              title="同步動態歌詞 (快捷鍵 L)"
-            >
-              <FileText size={17} />
-            </button>
-
-            <button
-              type="button"
-              className={`icon-btn ${hasActiveAudioFx ? 'is-highlighted' : ''}`}
-              onClick={onOpenEqualizer}
-              aria-label="等化器、倍速與睡眠定時"
-              title="10 段等化器 / 倍速 / 睡眠定時 / A-B 循環"
-            >
-              <Sliders size={17} />
-            </button>
+            {onEditTrack && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => currentTrack && onEditTrack(currentTrack)}
+                disabled={!currentTrack}
+                aria-label={isEn ? 'Edit Song Info' : '編輯歌曲'}
+                title={isEn ? 'Edit Song Info & Tags' : '編輯歌曲資訊與分類'}
+              >
+                <Edit3 size={17} />
+              </button>
+            )}
 
             <button
               type="button"

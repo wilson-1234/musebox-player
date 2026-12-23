@@ -2452,6 +2452,7 @@ export const App: React.FC = () => {
         onToggleMute={player.toggleMute}
         onToggleFavorite={(t) => void handleToggleFavorite(t)}
         onAddToPlaylist={(t) => setAddingTrackToPlaylist(t)}
+        onEditTrack={(t) => setEditingTrack(t)}
         onOpenLyrics={() => setLyricsOpen(true)}
         onSaveLyrics={handleSaveLyrics}
         onImportLyricsPack={storageMode === 'local' ? (f) => void handleImportLyricsPack(f) : undefined}
