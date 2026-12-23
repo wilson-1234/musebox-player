@@ -191,7 +191,7 @@ export class LocalMusicRepository implements IMusicRepository {
     let renameMap: Record<string, string> = {};
     try {
       const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
-      const res = await fetch(`${base}echo-renames.json`, { cache: 'no-cache' });
+      const res = await fetch(`${base}echo-renames.json?t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         const map = (await res.json()) as Record<string, string>;
         renameMap = map;
@@ -539,7 +539,7 @@ export class LocalMusicRepository implements IMusicRepository {
   async mergeRenamedGhostsFromMap(): Promise<number> {
     try {
       const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
-      const res = await fetch(`${base}echo-renames.json`, { cache: 'no-cache' });
+      const res = await fetch(`${base}echo-renames.json?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) return 0;
       return await this.mergeRenamedGhosts((await res.json()) as Record<string, string>);
     } catch {
