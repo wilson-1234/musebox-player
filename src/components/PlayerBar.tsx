@@ -323,7 +323,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 onClick={onPrev}
                 disabled={!currentTrack}
                 aria-label="上一首"
-                title="上一首"
+                title="上一首 (短按 ←)"
               >
                 <SkipBack size={19} />
               </button>
@@ -334,7 +334,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 onClick={() => onSeekBy(-10)}
                 disabled={!currentTrack}
                 aria-label="快退 10 秒"
-                title="快退 10 秒 (鍵盤 ←)"
+                title="快退 10 秒 (長按 ← 連續快退)"
               >
                 <RotateCcw size={17} />
                 <span className="seek-step-label">10</span>
@@ -356,7 +356,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 onClick={() => onSeekBy(10)}
                 disabled={!currentTrack}
                 aria-label="快進 10 秒"
-                title="快進 10 秒 (鍵盤 →)"
+                title="快進 10 秒 (長按 → 連續快進)"
               >
                 <RotateCw size={17} />
                 <span className="seek-step-label">10</span>
@@ -368,7 +368,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 onClick={onNext}
                 disabled={!currentTrack}
                 aria-label="下一首"
-                title="下一首"
+                title="下一首 (短按 →)"
               >
                 <SkipForward size={19} />
               </button>

@@ -1085,8 +1085,49 @@ export function useAudioPlayer({
     }
   }, [currentTime, duration, playbackRate]);
 
-  // Windows 電腦全域鍵盤快捷鍵
+  // Windows 電腦全域鍵盤快捷鍵：左右鍵短按切換上下首、長按連續快退／快進
+  const shortcutsRef = useRef({
+    seekBy,
+    playNext,
+    playPrev,
+    toggleMute,
+    togglePlayPause,
+  });
+  shortcutsRef.current = {
+    seekBy,
+    playNext,
+    playPrev,
+    toggleMute,
+    togglePlayPause,
+  };
+
   useEffect(() => {
+    const LONG_PRESS_MS = 280;
+    const SEEK_INTERVAL_MS = 120;
+    const SEEK_STEP_SEC = 2;
+
+    let activeArrowCode: 'ArrowLeft' | 'ArrowRight' | null = null;
+    let didLongPressSeek = false;
+    let holdTimer: number | null = null;
+    let seekInterval: number | null = null;
+
+    const clearArrowTimers = () => {
+      if (holdTimer !== null) {
+        window.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (seekInterval !== null) {
+        window.clearInterval(seekInterval);
+        seekInterval = null;
+      }
+    };
+
+    const resetArrowState = () => {
+      clearArrowTimers();
+      activeArrowCode = null;
+      didLongPressSeek = false;
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -1101,22 +1142,65 @@ export function useAudioPlayer({
 
       if (e.code === 'Space') {
         e.preventDefault();
-        void togglePlayPause();
-      } else if (e.code === 'ArrowLeft') {
+        if (!e.repeat) {
+          void shortcutsRef.current.togglePlayPause();
+        }
+      } else if (
+        (e.code === 'ArrowLeft' || e.code === 'ArrowRight') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
         e.preventDefault();
-        seekBy(-10);
-      } else if (e.code === 'ArrowRight') {
-        e.preventDefault();
-        seekBy(10);
+        const code = e.code;
+        if (e.repeat && activeArrowCode === code) {
+          return;
+        }
+        resetArrowState();
+        activeArrowCode = code;
+        didLongPressSeek = false;
+        const dir = code === 'ArrowRight' ? 1 : -1;
+
+        holdTimer = window.setTimeout(() => {
+          holdTimer = null;
+          didLongPressSeek = true;
+          shortcutsRef.current.seekBy(dir * SEEK_STEP_SEC);
+          seekInterval = window.setInterval(() => {
+            shortcutsRef.current.seekBy(dir * SEEK_STEP_SEC);
+          }, SEEK_INTERVAL_MS);
+        }, LONG_PRESS_MS);
       } else if (e.code === 'KeyM' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
-        toggleMute();
+        if (!e.repeat) {
+          shortcutsRef.current.toggleMute();
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== activeArrowCode) return;
+      const releasedCode = activeArrowCode;
+      const wasLongPress = didLongPressSeek;
+      resetArrowState();
+      if (!wasLongPress) {
+        if (releasedCode === 'ArrowLeft') {
+          shortcutsRef.current.playPrev();
+        } else {
+          shortcutsRef.current.playNext(false);
+        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [seekBy, toggleMute, togglePlayPause]);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', resetArrowState);
+    return () => {
+      resetArrowState();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', resetArrowState);
+    };
+  }, []);
 
   return {
     currentTrack,
