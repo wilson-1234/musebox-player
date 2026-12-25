@@ -20,6 +20,7 @@ import {
   ListEnd,
   ListMusic,
   ListPlus,
+  Minimize2,
   Music2,
   Play,
   Plus,
@@ -64,6 +65,7 @@ import {
 import { applySongTags, countUntaggedTracks, loadTagPack, TagPack } from './utils/songTags';
 import { loadTagModel, TagModel } from './utils/tagModel';
 import { useI18n } from './utils/i18n';
+import { SimplePlayer } from './components/SimplePlayer';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { IMusicRepository, ImportResult } from './repositories/IMusicRepository';
 import { LocalMusicRepository } from './repositories/LocalMusicRepository';
@@ -204,6 +206,8 @@ export const App: React.FC = () => {
   const [isBatchTagOpen, setIsBatchTagOpen] = useState(false);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // v3：開啟 App 先進精簡畫面，曲庫與其他功能收在歌名後面
+  const [isSimpleView, setIsSimpleView] = useState(true);
 
   const [activeTab, setActiveTab] = useState<NavigationTab>({ kind: 'all' });
   const [searchQuery, setSearchQuery] = useState('');
@@ -1478,6 +1482,38 @@ export const App: React.FC = () => {
     }
   };
 
+  // 用瀏覽紀錄記住「曲庫開著」，手機返回鍵才會回到精簡畫面而不是離開 App
+  const openLibrary = () => {
+    window.history.pushState({ echoLibrary: true }, '');
+    setIsSimpleView(false);
+  };
+
+  const closeLibrary = () => {
+    if (window.history.state?.echoLibrary) window.history.back();
+    else setIsSimpleView(true);
+  };
+
+  useEffect(() => {
+    const syncView = () => setIsSimpleView(!window.history.state?.echoLibrary);
+    syncView();
+    window.addEventListener('popstate', syncView);
+    return () => window.removeEventListener('popstate', syncView);
+  }, []);
+
+  const handleSimplePlay = () => {
+    if (tracks.length === 0) {
+      openLibrary();
+    } else if (needsRootPermission && repository.mode === 'local' && !player.isPlaying) {
+      void handleRestoreLibraryAccess();
+    } else {
+      void player.togglePlayPause();
+    }
+  };
+
+  const simpleTitle = isLoading
+    ? t('正在載入音樂庫...')
+    : player.currentTrack?.title ?? (tracks.length === 0 ? t('加入音樂') : t('選一首歌'));
+
   const importPercent =
     importProgress && importProgress.total > 0
       ? Math.min(100, Math.round((importProgress.done / importProgress.total) * 100))
@@ -1545,6 +1581,18 @@ export const App: React.FC = () => {
         onChange={(e) => void onFileInputChange(e)}
       />
 
+      {isSimpleView ? (
+        <SimplePlayer
+          title={simpleTitle}
+          isPlaying={player.isPlaying}
+          isDisabled={isLoading || isRestoringAccess}
+          onTogglePlay={handleSimplePlay}
+          onPrev={player.playPrev}
+          onNext={() => player.playNext(false)}
+          onOpenLibrary={openLibrary}
+        />
+      ) : (
+      <>
       {/* 左側導覽側邊欄 (Windows 桌面版) */}
       <aside className="app-sidebar" aria-label="主選單與自訂歌單">
         <div className="brand-header">
@@ -1762,6 +1810,15 @@ export const App: React.FC = () => {
           </div>
 
           <div className="import-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={closeLibrary}
+              title={t('回到精簡畫面')}
+              aria-label={t('回到精簡畫面')}
+            >
+              <Minimize2 size={19} />
+            </button>
             {storageMode === 'local' && (
               <>
                 <button
@@ -2508,6 +2565,8 @@ export const App: React.FC = () => {
           <span>{t('歌單')}</span>
         </button>
       </nav>
+      </>
+      )}
 
       {toastMsg && (
         <div className="toast-banner" role="status" aria-live="polite">
