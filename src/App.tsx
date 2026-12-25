@@ -84,6 +84,7 @@ import {
   StorageSourceType,
   ThemeMode,
   Track,
+  V3_PLAYLIST_ID,
 } from './types/music';
 import {
   pickAudioHandlesFast,
@@ -110,6 +111,9 @@ const WEBKIT_FOLDER_INPUT_ID = 'musebox-webkit-folder-input';
 const BATCH_INPUT_ID = 'musebox-batch-file-input';
 const AUDIO_INPUT_ID = 'musebox-audio-file-input';
 const ZIP_INPUT_ID = 'musebox-zip-file-input';
+
+/** 是否要在開啟 App 時自動連回音樂主機 */
+const REMOTE_ACTIVE_KEY = 'echo_remote_active';
 
 const localRepository = new LocalMusicRepository();
 
@@ -166,6 +170,8 @@ export const App: React.FC = () => {
   }, [isSortToolbarOpen]);
 
   const [rawTracks, setTracks] = useState<Track[]>([]);
+  const rawTracksRef = useRef(rawTracks);
+  rawTracksRef.current = rawTracks;
   // v1.23：AI 語言／風格標籤檔（public/echo-tags.json），作為顯示層套用，不覆蓋手動設定
   const [tagPack, setTagPack] = useState<TagPack | null>(null);
   const [tagPackReady, setTagPackReady] = useState(false);
@@ -204,7 +210,19 @@ export const App: React.FC = () => {
   // v1.24：列表快速篩選（語言＋風格）與多選批次設定標籤
   const [tagFilter, setTagFilter] = useState<TagFilter>({});
   const [isBatchTagOpen, setIsBatchTagOpen] = useState(false);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [savedPlaylists, setPlaylists] = useState<Playlist[]>([]);
+  // v3：「V3 歌單」固定排第一；還沒存過之前先放一份空的，讓使用者可以直接加歌
+  const playlists = useMemo<Playlist[]>(() => {
+    const v3 = savedPlaylists.find((p) => p.id === V3_PLAYLIST_ID) ?? {
+      id: V3_PLAYLIST_ID,
+      name: 'V3 歌單',
+      description: '加入歌曲後，精簡畫面就只會播放這份歌單',
+      trackIds: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    return [v3, ...savedPlaylists.filter((p) => p.id !== V3_PLAYLIST_ID)];
+  }, [savedPlaylists]);
   const [isLoading, setIsLoading] = useState(true);
   // v3：開啟 App 先進精簡畫面，曲庫與其他功能收在歌名後面
   const [isSimpleView, setIsSimpleView] = useState(true);
@@ -280,6 +298,25 @@ export const App: React.FC = () => {
     const t = window.setTimeout(() => setToastMsg(null), 4500);
     return () => window.clearTimeout(t);
   }, [toastMsg]);
+
+  /** 存歌單並更新畫面；主機連不上時提示並回傳 false */
+  const commitPlaylist = useCallback(
+    async (playlist: Playlist) => {
+      try {
+        await repository.savePlaylist(playlist);
+      } catch {
+        showToast('⚠️ 歌單沒有存成功，請確認音樂主機有開著');
+        return false;
+      }
+      setPlaylists((prev) =>
+        prev.some((p) => p.id === playlist.id)
+          ? prev.map((p) => (p.id === playlist.id ? playlist : p))
+          : [...prev, playlist]
+      );
+      return true;
+    },
+    [repository, showToast]
+  );
 
   const reloadData = useCallback(async (repoToUse: IMusicRepository = repository) => {
     await repoToUse.init();
@@ -387,6 +424,41 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // v3：連著音樂主機時定期讀回歌單，別台裝置改了 V3 歌單，這台就會跟著換
+  useEffect(() => {
+    if (repository.mode !== 'remote') return;
+    let cancelled = false;
+    let lastUnknownKey = '';
+    const refresh = async () => {
+      try {
+        const latest = await repository.getAllPlaylists();
+        if (cancelled) return;
+        setPlaylists((prev) => (JSON.stringify(prev) === JSON.stringify(latest) ? prev : latest));
+        // 歌單裡有這台還不認識的歌（主機剛加入的新檔案）才重新讀曲庫
+        const known = new Set(rawTracksRef.current.map((t) => t.id));
+        const v3 = latest.find((p) => p.id === V3_PLAYLIST_ID);
+        const unknownKey = (v3?.trackIds ?? []).filter((id) => !known.has(id)).join();
+        if (unknownKey && unknownKey !== lastUnknownKey) {
+          const loaded = await repository.getAllTracks();
+          if (!cancelled) setTracks(loaded);
+        }
+        lastUnknownKey = unknownKey;
+      } catch {
+        // 暫時連不上主機時維持目前歌單，下次再試
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    const timer = window.setInterval(() => void refresh(), 5000);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [repository]);
+
   useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
@@ -398,6 +470,7 @@ export const App: React.FC = () => {
 
   // 切換方案 B (本機) 與方案 A (遠端 Python 主機串流)
   const handleSwitchToLocalMode = useCallback(async () => {
+    localStorage.removeItem(REMOTE_ACTIVE_KEY);
     setStorageMode('local');
     setRepository(localRepository);
     await reloadData(localRepository);
@@ -410,6 +483,7 @@ export const App: React.FC = () => {
         const remote = new RemoteStreamRepository(url);
         await remote.init();
         localStorage.setItem('musebox_remote_url', url);
+        localStorage.setItem(REMOTE_ACTIVE_KEY, '1');
         setRemoteServerUrl(url);
         setStorageMode('remote');
         setRepository(remote);
@@ -425,6 +499,15 @@ export const App: React.FC = () => {
     },
     [reloadData, showToast]
   );
+
+  // v3：上次連著音樂主機，重開 App 後自動連回去
+  useEffect(() => {
+    const savedUrl = localStorage.getItem('musebox_remote_url');
+    if (savedUrl && localStorage.getItem(REMOTE_ACTIVE_KEY) === '1') {
+      void handleConnectRemoteServer(savedUrl);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleTrackPlayed = useCallback(
     async (trackId: string) => {
@@ -510,9 +593,18 @@ export const App: React.FC = () => {
     [showToast]
   );
 
+  // v3：精簡畫面只播 V3 歌單；歌單從沒存過就不限制
+  const v3TrackIds = useMemo(() => {
+    const v3 = savedPlaylists.find((p) => p.id === V3_PLAYLIST_ID);
+    if (!v3) return null;
+    const known = new Set(tracks.map((t) => t.id));
+    return Array.from(new Set(v3.trackIds)).filter((id) => known.has(id));
+  }, [savedPlaylists, tracks]);
+
   const player = useAudioPlayer({
     repository,
     allTracks: tracks,
+    allowedTrackIds: isSimpleView ? v3TrackIds : null,
     onTrackPlayed: (id) => void handleTrackPlayed(id),
     onDurationResolved: (id, dur) => void handleDurationResolved(id, dur),
     onCoverResolved: (id, coverDataUrl) => void handleCoverResolved(id, coverDataUrl),
@@ -523,13 +615,13 @@ export const App: React.FC = () => {
   });
 
   const handleRestoreLibraryAccess = useCallback(async () => {
-    if (!repository.ensureRootPermission || isRestoringAccess) return;
+    if (!repository.ensureRootPermission || isRestoringAccess) return false;
     setIsRestoringAccess(true);
     try {
       const granted = await repository.ensureRootPermission();
       if (!granted) {
         showToast('⚠️ 尚未取得音樂資料夾權限，請再點一次並選擇「允許」');
-        return;
+        return false;
       }
       setNeedsRootPermission(false);
       setNeedsDateSyncPermission(false);
@@ -541,6 +633,7 @@ export const App: React.FC = () => {
       } else {
         showToast('✅ 已恢復音樂庫存取，全部歌曲可直接播放');
       }
+      return true;
     } finally {
       setIsRestoringAccess(false);
     }
@@ -961,11 +1054,10 @@ export const App: React.FC = () => {
         trackIds: newTrackIds,
         updatedAt: Date.now(),
       };
-      setPlaylists((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-      await repository.savePlaylist(updated);
+      if (!(await commitPlaylist(updated))) return;
       player.syncQueueOrder(newTrackIds);
     },
-    [activePlaylist, player, repository]
+    [activePlaylist, commitPlaylist, player]
   );
 
   const handleApplyCurrentSortToPlaylist = useCallback(async () => {
@@ -1077,8 +1169,7 @@ export const App: React.FC = () => {
           description,
           updatedAt: Date.now(),
         };
-        await repository.savePlaylist(updated);
-        setPlaylists((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        if (!(await commitPlaylist(updated))) return;
         setRenamingPlaylist(null);
         showToast(`已更新歌單「${name}」`);
       } else {
@@ -1090,13 +1181,12 @@ export const App: React.FC = () => {
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
-        await repository.savePlaylist(created);
-        setPlaylists((prev) => [...prev, created]);
+        if (!(await commitPlaylist(created))) return;
         switchTab({ kind: 'playlist', playlistId: created.id });
         showToast(`已建立自訂歌單「${name}」`);
       }
     },
-    [renamingPlaylist, repository, showToast, switchTab]
+    [commitPlaylist, renamingPlaylist, showToast, switchTab]
   );
 
   const handleDeletePlaylist = useCallback(
@@ -1123,11 +1213,10 @@ export const App: React.FC = () => {
           : [...target.trackIds, trackId],
         updatedAt: Date.now(),
       };
-      await repository.savePlaylist(updated);
-      setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)));
+      if (!(await commitPlaylist(updated))) return;
       showToast(exists ? `已從「${target.name}」移除` : `已加入歌單「${target.name}」`);
     },
-    [playlists, repository, showToast]
+    [commitPlaylist, playlists, showToast]
   );
 
   const handleAddBulkTracksToPlaylist = useCallback(
@@ -1145,13 +1234,12 @@ export const App: React.FC = () => {
         trackIds: [...target.trackIds, ...newlyAdded],
         updatedAt: Date.now(),
       };
-      await repository.savePlaylist(updated);
-      setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)));
+      if (!(await commitPlaylist(updated))) return;
       setIsSelectionMode(false);
       setSelectedTrackIds(new Set());
       showToast(`已批次加入 ${newlyAdded.length} 首歌曲至「${target.name}」`);
     },
-    [playlists, repository, showToast]
+    [commitPlaylist, playlists, showToast]
   );
 
   const handleQuickCreatePlaylistAndAdd = useCallback(
@@ -1164,13 +1252,12 @@ export const App: React.FC = () => {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
-      await repository.savePlaylist(created);
-      setPlaylists((prev) => [...prev, created]);
+      if (!(await commitPlaylist(created))) return;
       setIsSelectionMode(false);
       setSelectedTrackIds(new Set());
       showToast(`已建立歌單「${name}」並加入 ${uniqueIds.length} 首歌曲`);
     },
-    [repository, showToast]
+    [commitPlaylist, showToast]
   );
 
   const handleBulkFavoriteSelected = useCallback(async () => {
@@ -1199,8 +1286,7 @@ export const App: React.FC = () => {
       trackIds: nextTrackIds,
       updatedAt: Date.now(),
     };
-    await repository.savePlaylist(updated);
-    setPlaylists((prev) => prev.map((p) => (p.id === target.id ? updated : p)));
+    if (!(await commitPlaylist(updated))) return;
     setIsSelectionMode(false);
     setSelectedTrackIds(new Set());
     showToast(
@@ -1208,7 +1294,7 @@ export const App: React.FC = () => {
         ? `Removed ${removedCount} songs from "${target.name}"`
         : `已從「${target.name}」批次移除 ${removedCount} 首歌曲`
     );
-  }, [activeTab, playlists, repository, selectedTrackIds, locale, showToast]);
+  }, [activeTab, commitPlaylist, playlists, selectedTrackIds, locale, showToast]);
 
   const handleBulkTagSelected = useCallback(
     async (patch: BatchTagPatch) => {
@@ -1484,6 +1570,8 @@ export const App: React.FC = () => {
 
   // 用瀏覽紀錄記住「曲庫開著」，手機返回鍵才會回到精簡畫面而不是離開 App
   const openLibrary = () => {
+    // 進曲庫後正在播的內容不變，仍照 V3 歌單接下一首
+    if (v3TrackIds && player.isPlaying) player.syncQueueOrder(v3TrackIds);
     window.history.pushState({ echoLibrary: true }, '');
     setIsSimpleView(false);
   };
@@ -1504,7 +1592,13 @@ export const App: React.FC = () => {
     if (tracks.length === 0) {
       openLibrary();
     } else if (needsRootPermission && repository.mode === 'local' && !player.isPlaying) {
-      void handleRestoreLibraryAccess();
+      const resumesByItself = restoreWaitingPermissionRef.current;
+      void handleRestoreLibraryAccess().then((granted) => {
+        if (granted && !resumesByItself) void player.togglePlayPause();
+      });
+    } else if (v3TrackIds?.length === 0 && !player.isPlaying) {
+      openLibrary();
+      switchTab({ kind: 'playlist', playlistId: V3_PLAYLIST_ID });
     } else {
       void player.togglePlayPause();
     }
@@ -1512,7 +1606,11 @@ export const App: React.FC = () => {
 
   const simpleTitle = isLoading
     ? t('正在載入音樂庫...')
-    : player.currentTrack?.title ?? (tracks.length === 0 ? t('加入音樂') : t('選一首歌'));
+    : tracks.length === 0
+      ? t('加入音樂')
+      : v3TrackIds?.length === 0 && !player.isPlaying
+        ? t('V3 歌單是空的')
+        : player.currentTrack?.title ?? t('選一首歌');
 
   const importPercent =
     importProgress && importProgress.total > 0
@@ -1590,6 +1688,13 @@ export const App: React.FC = () => {
           onPrev={player.playPrev}
           onNext={() => player.playNext(false)}
           onOpenLibrary={openLibrary}
+          volume={player.isMuted ? 0 : player.volume}
+          sleepTimerMode={player.sleepTimerMode}
+          sleepRemainingSec={player.sleepRemainingSec}
+          onVolumeChange={player.setVolume}
+          onSetSleepTimerMinutes={player.setSleepTimerMinutes}
+          onSetSleepTimerEndOfTrack={player.setSleepTimerEndOfTrack}
+          onCancelSleepTimer={player.cancelSleepTimer}
         />
       ) : (
       <>

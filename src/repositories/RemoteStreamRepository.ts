@@ -83,15 +83,17 @@ export class RemoteStreamRepository implements IMusicRepository {
 
   async getAllPlaylists(): Promise<Playlist[]> {
     const res = await fetch(this.endpoint('/api/playlists'));
-    return res.ok ? res.json() : [];
+    if (!res.ok) throw new Error('讀取遠端歌單失敗');
+    return res.json();
   }
 
   async savePlaylist(playlist: Playlist): Promise<void> {
-    await fetch(this.endpoint(`/api/playlists/${encodeURIComponent(playlist.id)}`), {
+    const res = await fetch(this.endpoint(`/api/playlists/${encodeURIComponent(playlist.id)}`), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(playlist),
     });
+    if (!res.ok) throw new Error('儲存遠端歌單失敗');
   }
 
   async deletePlaylist(playlistId: string): Promise<void> {

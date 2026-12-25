@@ -4174,6 +4174,27 @@ dialog::backdrop {
   outline-offset: 4px;
 }
 
+.simple-panel {
+  display: grid;
+  gap: 0.75rem;
+  font-weight: 600;
+}
+
+.simple-panel p {
+  margin: 0.75rem 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.simple-panel-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.simple-panel-options .pill-chip {
+  min-block-size: 2.75rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .simple-play-btn {
     transition: none;

@@ -72,6 +72,8 @@ function writeSavedPlaybackSnapshot(snapshot: SavedPlaybackSnapshot): void {
 interface UseAudioPlayerOptions {
   repository: IMusicRepository;
   allTracks: Track[];
+  /** v3：限定只能播放這些歌（依此順序）；null 表示不限制 */
+  allowedTrackIds?: string[] | null;
   onTrackPlayed?: (trackId: string) => void;
   onDurationResolved?: (trackId: string, durationSec: number) => void;
   onCoverResolved?: (trackId: string, coverDataUrl: string) => void;
@@ -88,6 +90,7 @@ interface UseAudioPlayerOptions {
 export function useAudioPlayer({
   repository,
   allTracks,
+  allowedTrackIds = null,
   onTrackPlayed,
   onDurationResolved,
   onCoverResolved,
@@ -151,8 +154,23 @@ export function useAudioPlayer({
 
   const effectiveQueueIds = useMemo(() => {
     const raw = isShuffle ? shuffledQueueIds : baseQueueIds;
+    if (allowedTrackIds) {
+      if (!isShuffle) return allowedTrackIds;
+      const allowed = new Set(allowedTrackIds);
+      const kept = raw.filter((id) => allowed.has(id));
+      const keptSet = new Set(kept);
+      return [...kept, ...allowedTrackIds.filter((id) => !keptSet.has(id))];
+    }
     return raw.filter((id) => trackMap.has(id));
-  }, [isShuffle, shuffledQueueIds, baseQueueIds, trackMap]);
+  }, [allowedTrackIds, isShuffle, shuffledQueueIds, baseQueueIds, trackMap]);
+
+  /** 沒有指定佇列時可播放的歌 */
+  const fallbackQueueIds = useMemo(
+    () => allowedTrackIds ?? allTracks.map((t) => t.id),
+    [allowedTrackIds, allTracks]
+  );
+  const isCurrentAllowed =
+    !allowedTrackIds || (currentTrackId !== null && allowedTrackIds.includes(currentTrackId));
 
   // 掛載持久化 DOM <audio> 元素，提升 Windows 與 Android 背景播放穩定度
   useEffect(() => {
@@ -492,13 +510,12 @@ export function useAudioPlayer({
     const audio = audioRef.current;
     if (!audio) return;
 
-    if (!currentTrackId) {
-      if (allTracks.length > 0) {
-        const allIds = allTracks.map((t) => t.id);
+    if (!currentTrackId || (!isPlaying && !isCurrentAllowed)) {
+      if (fallbackQueueIds.length > 0) {
         const startId = isShuffle
-          ? allIds[Math.floor(Math.random() * allIds.length)]
-          : allIds[0];
-        playTrackFromList(startId, allIds);
+          ? fallbackQueueIds[Math.floor(Math.random() * fallbackQueueIds.length)]
+          : fallbackQueueIds[0];
+        playTrackFromList(startId, fallbackQueueIds);
       }
       return;
     }
@@ -541,7 +558,7 @@ export function useAudioPlayer({
       audio.pause();
       setIsPlaying(false);
     }
-  }, [allTracks, currentTime, currentTrackId, isPlaying, isShuffle, loadAndPlayTrack, playTrackFromList]);
+  }, [currentTime, currentTrackId, fallbackQueueIds, isCurrentAllowed, isPlaying, isShuffle, loadAndPlayTrack, playTrackFromList]);
 
   const seekTo = useCallback(
     (targetSeconds: number) => {
@@ -581,7 +598,7 @@ export function useAudioPlayer({
         return;
       }
 
-      if (isAutoEnded && repeatMode === 'one' && currentTrackId) {
+      if (isAutoEnded && repeatMode === 'one' && currentTrackId && isCurrentAllowed) {
         audio.currentTime = 0;
         void audio.play();
         onTrackPlayed?.(currentTrackId);
@@ -589,8 +606,11 @@ export function useAudioPlayer({
       }
 
       const queue =
-        effectiveQueueIds.length > 0 ? effectiveQueueIds : allTracks.map((t) => t.id);
-      if (queue.length === 0) return;
+        effectiveQueueIds.length > 0 ? effectiveQueueIds : fallbackQueueIds;
+      if (queue.length === 0) {
+        if (isAutoEnded) setIsPlaying(false);
+        return;
+      }
 
       const idx = currentTrackId ? queue.indexOf(currentTrackId) : -1;
       const isLast = idx === queue.length - 1;
@@ -606,9 +626,10 @@ export function useAudioPlayer({
       void loadAndPlayTrack(queue[nextIdx], true);
     },
     [
-      allTracks,
       currentTrackId,
       effectiveQueueIds,
+      fallbackQueueIds,
+      isCurrentAllowed,
       loadAndPlayTrack,
       onSleepTimerTriggered,
       onTrackPlayed,
@@ -627,13 +648,13 @@ export function useAudioPlayer({
     }
 
     const queue =
-      effectiveQueueIds.length > 0 ? effectiveQueueIds : allTracks.map((t) => t.id);
+      effectiveQueueIds.length > 0 ? effectiveQueueIds : fallbackQueueIds;
     if (queue.length === 0) return;
 
     const idx = currentTrackId ? queue.indexOf(currentTrackId) : -1;
     const prevIdx = idx > 0 ? idx - 1 : queue.length - 1;
     void loadAndPlayTrack(queue[prevIdx], true);
-  }, [allTracks, currentTrackId, effectiveQueueIds, loadAndPlayTrack, seekTo]);
+  }, [currentTrackId, effectiveQueueIds, fallbackQueueIds, loadAndPlayTrack, seekTo]);
 
   const cycleRepeatMode = useCallback(() => {
     setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
@@ -643,12 +664,13 @@ export function useAudioPlayer({
     setIsShuffle((prev) => {
       const next = !prev;
       if (next) {
-        const source = baseQueueIds.length > 0 ? baseQueueIds : allTracks.map((t) => t.id);
+        const source =
+          !allowedTrackIds && baseQueueIds.length > 0 ? baseQueueIds : fallbackQueueIds;
         setShuffledQueueIds(buildShuffledOrder(source, currentTrackId ?? undefined));
       }
       return next;
     });
-  }, [allTracks, baseQueueIds, currentTrackId]);
+  }, [allowedTrackIds, baseQueueIds, currentTrackId, fallbackQueueIds]);
 
   const setVolume = useCallback((val: number) => {
     const clamped = Math.max(0, Math.min(1, val));
@@ -920,6 +942,7 @@ export function useAudioPlayer({
 
     const savedTrack = trackMap.get(saved.trackId);
     if (!savedTrack) return;
+    if (allowedTrackIds && !allowedTrackIds.includes(saved.trackId)) return;
 
     const validQueue = saved.queueIds.filter((id) => trackMap.has(id));
     const queue = validQueue.length > 0 ? validQueue : allTracks.map((t) => t.id);

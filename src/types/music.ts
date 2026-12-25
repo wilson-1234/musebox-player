@@ -163,6 +163,9 @@ export interface Playlist {
   updatedAt: number;
 }
 
+/** v3：精簡畫面只播放這份歌單；固定 ID 讓手機、電腦與主機認得是同一份 */
+export const V3_PLAYLIST_ID = 'v3_playlist';
+
 export type SortField =
   | 'custom'
   | 'title'
