@@ -128,7 +128,8 @@ export function useAudioPlayer({
     return localStorage.getItem('musebox_shuffle') === 'true';
   });
   const [volume, setVolumeState] = useState<number>(() => {
-    const saved = Number(localStorage.getItem('musebox_volume'));
+    // 沒存過時 Number(null) 會變成 0（靜音），要先當成沒有值
+    const saved = parseFloat(localStorage.getItem('musebox_volume') ?? '');
     return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 0.85;
   });
   const [isMuted, setIsMuted] = useState(false);
