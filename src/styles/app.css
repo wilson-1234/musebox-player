@@ -4108,7 +4108,7 @@ dialog::backdrop {
 }
 
 .simple-player .track-cover {
-  inline-size: min(76vw, 40vh, 24rem);
+  inline-size: min(76vw, 36vh, 24rem);
   block-size: auto;
   border-radius: var(--radius-lg);
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
@@ -4143,14 +4143,14 @@ dialog::backdrop {
 .simple-controls {
   display: flex;
   align-items: center;
-  gap: clamp(1rem, 6vw, 2rem);
+  gap: clamp(0.5rem, 3vw, 2rem);
 }
 
 .simple-skip-btn,
 .simple-repeat-btn {
   display: grid;
   place-items: center;
-  inline-size: 3.5rem;
+  inline-size: clamp(4.25rem, 23vmin, 6.5rem);
   aspect-ratio: 1;
   border: 0;
   border-radius: 50%;
@@ -4160,12 +4160,17 @@ dialog::backdrop {
 }
 
 .simple-skip-btn svg {
-  inline-size: 1.9rem;
-  block-size: 1.9rem;
+  inline-size: 60%;
+  block-size: 60%;
+}
+
+.simple-repeat-btn svg {
+  inline-size: 54%;
+  block-size: 54%;
 }
 
 .simple-repeat-btn {
-  inline-size: 3rem;
+  inline-size: clamp(4rem, 19vmin, 5.5rem);
   color: var(--text-muted);
 }
 
@@ -4174,9 +4179,20 @@ dialog::backdrop {
   color: var(--accent);
 }
 
-.simple-skip-btn:hover:not(:disabled),
-.simple-repeat-btn:not(.is-on):hover {
-  background: var(--bg-hover);
+/* 觸控裝置按完會殘留 hover 底色，只給滑鼠用 */
+@media (hover: hover) {
+  .simple-skip-btn:hover:not(:disabled),
+  .simple-repeat-btn:not(.is-on):hover {
+    background: var(--bg-hover);
+  }
+}
+
+/* 提示訊息放上方，才不會蓋住下面的按鈕 */
+.simple-player ~ .toast-banner {
+  inset-block: max(1rem, env(safe-area-inset-top)) auto;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: fit-content;
 }
 
 .simple-skip-btn:disabled {
@@ -4206,7 +4222,7 @@ dialog::backdrop {
 .simple-play-btn {
   display: grid;
   place-items: center;
-  inline-size: clamp(4.75rem, 20vmin, 6rem);
+  inline-size: clamp(5.5rem, 30vmin, 8.5rem);
   aspect-ratio: 1;
   border: 0;
   border-radius: 50%;
