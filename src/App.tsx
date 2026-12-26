@@ -114,8 +114,9 @@ const ZIP_INPUT_ID = 'musebox-zip-file-input';
 
 /** 是否要在開啟 App 時自動連回音樂主機 */
 const REMOTE_ACTIVE_KEY = 'echo_remote_active';
-/** 上次停在大按鈕版面時，重開 App 仍停在那裡 */
+/** 上次停在隱藏播放器時，重開 App 仍停在那裡 */
 const SIMPLE_VIEW_KEY = 'echo_simple_view';
+const HIDDEN_PLAYLIST_NAME = '隱藏播放器歌單';
 
 const localRepository = new LocalMusicRepository();
 
@@ -213,20 +214,22 @@ export const App: React.FC = () => {
   const [tagFilter, setTagFilter] = useState<TagFilter>({});
   const [isBatchTagOpen, setIsBatchTagOpen] = useState(false);
   const [savedPlaylists, setPlaylists] = useState<Playlist[]>([]);
-  // v3：「V3 歌單」固定排第一；還沒存過之前先放一份空的，讓使用者可以直接加歌
+  // v3：「隱藏播放器歌單」固定排第一；還沒存過之前先放一份空的，讓使用者可以直接加歌
   const playlists = useMemo<Playlist[]>(() => {
     const v3 = savedPlaylists.find((p) => p.id === V3_PLAYLIST_ID) ?? {
       id: V3_PLAYLIST_ID,
-      name: 'V3 歌單',
-      description: '加入歌曲後，大按鈕版面就只會播放這份歌單',
+      name: HIDDEN_PLAYLIST_NAME,
+      description: '加入歌曲後，隱藏播放器就只會播放這份歌單',
       trackIds: [],
       createdAt: 1,
       updatedAt: 1,
     };
-    return [v3, ...savedPlaylists.filter((p) => p.id !== V3_PLAYLIST_ID)];
+    // 早期版本存的預設名稱是「V3 歌單」，統一顯示成新名稱；使用者自己取的名字不動
+    const named = v3.name === 'V3 歌單' ? { ...v3, name: HIDDEN_PLAYLIST_NAME } : v3;
+    return [named, ...savedPlaylists.filter((p) => p.id !== V3_PLAYLIST_ID)];
   }, [savedPlaylists]);
   const [isLoading, setIsLoading] = useState(true);
-  // v3：大按鈕版面，連點版本號 5 次與正常播放器互相切換
+  // v3：隱藏播放器，連點版本號 5 次與正常播放器互相切換
   const [isSimpleView, setIsSimpleView] = useState(
     () => localStorage.getItem(SIMPLE_VIEW_KEY) === '1'
   );
@@ -428,7 +431,7 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // v3：連著音樂主機時定期讀回歌單，別台裝置改了 V3 歌單，這台就會跟著換
+  // v3：連著音樂主機時定期讀回歌單，別台裝置改了隱藏播放器歌單，這台就會跟著換
   useEffect(() => {
     if (repository.mode !== 'remote') return;
     let cancelled = false;
@@ -597,7 +600,7 @@ export const App: React.FC = () => {
     [showToast]
   );
 
-  // v3：精簡畫面只播 V3 歌單；歌單從沒存過就不限制
+  // v3：隱藏播放器只播隱藏播放器歌單；歌單從沒存過就不限制
   const v3TrackIds = useMemo(() => {
     const v3 = savedPlaylists.find((p) => p.id === V3_PLAYLIST_ID);
     if (!v3) return null;
@@ -1573,11 +1576,11 @@ export const App: React.FC = () => {
   };
 
   const switchSimpleView = (next: boolean) => {
-    // 回正常播放器後正在播的內容不變，仍照 V3 歌單接下一首
+    // 回正常播放器後正在播的內容不變，仍照隱藏播放器歌單接下一首
     if (!next && v3TrackIds && player.isPlaying) player.syncQueueOrder(v3TrackIds);
     localStorage.setItem(SIMPLE_VIEW_KEY, next ? '1' : '0');
     setIsSimpleView(next);
-    showToast(next ? t('已切換到大按鈕版面') : t('已回到正常播放器'));
+    showToast(next ? t('已切換到隱藏播放器') : t('已回到正常播放器'));
   };
 
   const renderVersionPill = (className?: string) => (
@@ -1613,7 +1616,7 @@ export const App: React.FC = () => {
     : tracks.length === 0
       ? t('加入音樂')
       : v3TrackIds?.length === 0 && !player.isPlaying
-        ? t('V3 歌單是空的')
+        ? t('隱藏播放器歌單是空的')
         : player.currentTrack?.title ?? t('選一首歌');
 
   const importPercent =
@@ -1694,6 +1697,7 @@ export const App: React.FC = () => {
           onNext={() => player.playNext(false)}
           repeatMode={player.repeatMode}
           onCycleRepeat={player.cycleRepeatMode}
+          onReload={() => window.location.reload()}
           versionPill={renderVersionPill()}
           volume={player.isMuted ? 0 : player.volume}
           sleepTimerMode={player.sleepTimerMode}

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Play, Repeat, Repeat1, SkipBack, SkipForward } from 'lucide-react';
+import { Pause, Play, Repeat, Repeat1, RotateCw, SkipBack, SkipForward } from 'lucide-react';
 import { SleepTimerMode } from '../hooks/useAudioPlayer';
 import { RepeatMode, Track } from '../types/music';
 import { formatDuration } from '../utils/formatters';
@@ -22,6 +22,7 @@ interface SimplePlayerProps {
   onPrev: () => void;
   onNext: () => void;
   onCycleRepeat: () => void;
+  onReload: () => void;
   onVolumeChange: (volume: number) => void;
   onSetSleepTimerMinutes: (minutes: number) => void;
   onSetSleepTimerEndOfTrack: () => void;
@@ -34,7 +35,7 @@ const LONG_PRESS_MOVE_PX = 10;
 const SLEEP_PRESETS = [15, 30, 60];
 
 /**
- * v3 精簡播放畫面：專輯圖、歌名、上一首／播放／下一首、重複播放。
+ * 隱藏播放器（v3）：專輯圖、歌名、上一首／播放／下一首、重複播放。
  * 左上版本號連點 5 次回正常播放器、長按歌名開音量與定時關閉、左右滑動換歌、雙擊空白處播放／暫停。
  */
 export const SimplePlayer: React.FC<SimplePlayerProps> = ({
@@ -51,6 +52,7 @@ export const SimplePlayer: React.FC<SimplePlayerProps> = ({
   onPrev,
   onNext,
   onCycleRepeat,
+  onReload,
   onVolumeChange,
   onSetSleepTimerMinutes,
   onSetSleepTimerEndOfTrack,
@@ -108,6 +110,15 @@ export const SimplePlayer: React.FC<SimplePlayerProps> = ({
       }}
     >
       <div className="simple-version">{versionPill}</div>
+      <button
+        type="button"
+        className="simple-reload-btn"
+        onClick={onReload}
+        aria-label={t('重新整理')}
+        title={t('重新整理')}
+      >
+        <RotateCw />
+      </button>
       <TrackCover track={track} size="xl" isPlaying={isPlaying} />
       <h1 className="simple-title">
         <button

@@ -13,7 +13,7 @@ const TAPS_NEEDED = 5;
 const COUNTDOWN_FROM = 2;
 const TAP_GAP_MS = 2000;
 
-/** 版本號膠囊：像 Android 開發者模式一樣，連點 5 次切換正常播放器與大按鈕版面 */
+/** 版本號膠囊：像 Android 開發者模式一樣，連點 5 次切換正常播放器與隱藏播放器 */
 export const VersionPill: React.FC<VersionPillProps> = ({
   className = '',
   onUnlock,
