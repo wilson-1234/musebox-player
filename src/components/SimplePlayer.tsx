@@ -9,6 +9,7 @@ import { REPEAT_LABELS } from './PlayerBar';
 import { TrackCover } from './TrackCover';
 
 interface SimplePlayerProps {
+  versionPill: React.ReactNode;
   track: Track | null;
   title: string;
   isPlaying: boolean;
@@ -21,7 +22,6 @@ interface SimplePlayerProps {
   onPrev: () => void;
   onNext: () => void;
   onCycleRepeat: () => void;
-  onOpenLibrary: () => void;
   onVolumeChange: (volume: number) => void;
   onSetSleepTimerMinutes: (minutes: number) => void;
   onSetSleepTimerEndOfTrack: () => void;
@@ -35,9 +35,10 @@ const SLEEP_PRESETS = [15, 30, 60];
 
 /**
  * v3 精簡播放畫面：專輯圖、歌名、上一首／播放／下一首、重複播放。
- * 點歌名開曲庫、長按歌名開音量與定時關閉、左右滑動換歌、雙擊空白處播放／暫停。
+ * 左上版本號連點 5 次回正常播放器、長按歌名開音量與定時關閉、左右滑動換歌、雙擊空白處播放／暫停。
  */
 export const SimplePlayer: React.FC<SimplePlayerProps> = ({
+  versionPill,
   track,
   title,
   isPlaying,
@@ -50,7 +51,6 @@ export const SimplePlayer: React.FC<SimplePlayerProps> = ({
   onPrev,
   onNext,
   onCycleRepeat,
-  onOpenLibrary,
   onVolumeChange,
   onSetSleepTimerMinutes,
   onSetSleepTimerEndOfTrack,
@@ -107,12 +107,16 @@ export const SimplePlayer: React.FC<SimplePlayerProps> = ({
         onTogglePlay();
       }}
     >
+      <div className="simple-version">{versionPill}</div>
       <TrackCover track={track} size="xl" isPlaying={isPlaying} />
       <h1 className="simple-title">
         <button
           type="button"
-          onClick={onOpenLibrary}
-          title={t('點一下開啟曲庫，長按調整音量與定時關閉')}
+          onClick={(e) => {
+            // 鍵盤或報讀軟體無法長按，直接開啟；手指或滑鼠單點不動作，避免誤觸
+            if (e.detail === 0) setIsPanelOpen(true);
+          }}
+          title={t('長按調整音量與定時關閉')}
           onPointerDown={(e) => {
             if (!e.isPrimary || e.button !== 0) return;
             cancelLongPress();

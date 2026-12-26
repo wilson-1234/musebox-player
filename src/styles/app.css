@@ -81,6 +81,22 @@ select {
   vertical-align: middle;
 }
 
+/* 版本號膠囊可連點：外觀不變，用透明範圍放大觸控區 */
+.version-pill-btn {
+  position: relative;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.version-pill-btn::after {
+  content: '';
+  position: absolute;
+  inset: -0.75rem -0.35rem;
+}
+
 .mobile-ver-pill {
   flex-shrink: 0;
 }
@@ -4187,9 +4203,22 @@ dialog::backdrop {
   }
 }
 
-/* 提示訊息放上方，才不會蓋住下面的按鈕 */
+/* 左上角版本號：與手機狀態列保持距離 */
+.simple-version {
+  position: absolute;
+  inset-block-start: max(1rem, calc(env(safe-area-inset-top) + 0.5rem));
+  inset-inline-start: 1rem;
+}
+
+.simple-version .version-pill-btn {
+  padding: 0.35rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+/* 提示訊息放上方，才不會蓋住下面的按鈕，也讓開左上角版本號 */
 .simple-player ~ .toast-banner {
-  inset-block: max(1rem, env(safe-area-inset-top)) auto;
+  pointer-events: none;
+  inset-block: calc(max(1rem, env(safe-area-inset-top)) + 3rem) auto;
   inset-inline: 0;
   margin-inline: auto;
   inline-size: fit-content;

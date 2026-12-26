@@ -20,7 +20,6 @@ import {
   ListEnd,
   ListMusic,
   ListPlus,
-  Minimize2,
   Music2,
   Play,
   Plus,
@@ -65,6 +64,7 @@ import {
 import { applySongTags, countUntaggedTracks, loadTagPack, TagPack } from './utils/songTags';
 import { loadTagModel, TagModel } from './utils/tagModel';
 import { useI18n } from './utils/i18n';
+import { VersionPill } from './components/VersionPill';
 import { SimplePlayer } from './components/SimplePlayer';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { IMusicRepository, ImportResult } from './repositories/IMusicRepository';
@@ -114,6 +114,8 @@ const ZIP_INPUT_ID = 'musebox-zip-file-input';
 
 /** 是否要在開啟 App 時自動連回音樂主機 */
 const REMOTE_ACTIVE_KEY = 'echo_remote_active';
+/** 上次停在大按鈕版面時，重開 App 仍停在那裡 */
+const SIMPLE_VIEW_KEY = 'echo_simple_view';
 
 const localRepository = new LocalMusicRepository();
 
@@ -216,7 +218,7 @@ export const App: React.FC = () => {
     const v3 = savedPlaylists.find((p) => p.id === V3_PLAYLIST_ID) ?? {
       id: V3_PLAYLIST_ID,
       name: 'V3 歌單',
-      description: '加入歌曲後，精簡畫面就只會播放這份歌單',
+      description: '加入歌曲後，大按鈕版面就只會播放這份歌單',
       trackIds: [],
       createdAt: 1,
       updatedAt: 1,
@@ -224,8 +226,10 @@ export const App: React.FC = () => {
     return [v3, ...savedPlaylists.filter((p) => p.id !== V3_PLAYLIST_ID)];
   }, [savedPlaylists]);
   const [isLoading, setIsLoading] = useState(true);
-  // v3：開啟 App 先進精簡畫面，曲庫與其他功能收在歌名後面
-  const [isSimpleView, setIsSimpleView] = useState(true);
+  // v3：大按鈕版面，連點版本號 5 次與正常播放器互相切換
+  const [isSimpleView, setIsSimpleView] = useState(
+    () => localStorage.getItem(SIMPLE_VIEW_KEY) === '1'
+  );
 
   const [activeTab, setActiveTab] = useState<NavigationTab>({ kind: 'all' });
   const [searchQuery, setSearchQuery] = useState('');
@@ -1568,36 +1572,36 @@ export const App: React.FC = () => {
     }
   };
 
-  // 用瀏覽紀錄記住「曲庫開著」，手機返回鍵才會回到精簡畫面而不是離開 App
-  const openLibrary = () => {
-    // 進曲庫後正在播的內容不變，仍照 V3 歌單接下一首
-    if (v3TrackIds && player.isPlaying) player.syncQueueOrder(v3TrackIds);
-    window.history.pushState({ echoLibrary: true }, '');
-    setIsSimpleView(false);
+  const switchSimpleView = (next: boolean) => {
+    // 回正常播放器後正在播的內容不變，仍照 V3 歌單接下一首
+    if (!next && v3TrackIds && player.isPlaying) player.syncQueueOrder(v3TrackIds);
+    localStorage.setItem(SIMPLE_VIEW_KEY, next ? '1' : '0');
+    setIsSimpleView(next);
+    showToast(next ? t('已切換到大按鈕版面') : t('已回到正常播放器'));
   };
 
-  const closeLibrary = () => {
-    if (window.history.state?.echoLibrary) window.history.back();
-    else setIsSimpleView(true);
-  };
-
-  useEffect(() => {
-    const syncView = () => setIsSimpleView(!window.history.state?.echoLibrary);
-    syncView();
-    window.addEventListener('popstate', syncView);
-    return () => window.removeEventListener('popstate', syncView);
-  }, []);
+  const renderVersionPill = (className?: string) => (
+    <VersionPill
+      className={className}
+      onUnlock={() => switchSimpleView(!isSimpleView)}
+      onCountdown={(n) =>
+        showToast(
+          locale === 'en' ? `${n} more taps to switch layout` : `再點 ${n} 次就切換版面`
+        )
+      }
+    />
+  );
 
   const handleSimplePlay = () => {
     if (tracks.length === 0) {
-      openLibrary();
+      switchSimpleView(false);
     } else if (needsRootPermission && repository.mode === 'local' && !player.isPlaying) {
       const resumesByItself = restoreWaitingPermissionRef.current;
       void handleRestoreLibraryAccess().then((granted) => {
         if (granted && !resumesByItself) void player.togglePlayPause();
       });
     } else if (v3TrackIds?.length === 0 && !player.isPlaying) {
-      openLibrary();
+      switchSimpleView(false);
       switchTab({ kind: 'playlist', playlistId: V3_PLAYLIST_ID });
     } else {
       void player.togglePlayPause();
@@ -1690,7 +1694,7 @@ export const App: React.FC = () => {
           onNext={() => player.playNext(false)}
           repeatMode={player.repeatMode}
           onCycleRepeat={player.cycleRepeatMode}
-          onOpenLibrary={openLibrary}
+          versionPill={renderVersionPill()}
           volume={player.isMuted ? 0 : player.volume}
           sleepTimerMode={player.sleepTimerMode}
           sleepRemainingSec={player.sleepRemainingSec}
@@ -1709,7 +1713,7 @@ export const App: React.FC = () => {
           </div>
           <div>
             <div className="brand-name">
-              余音 Echo <span className="version-tag">{APP_VERSION}</span>
+              余音 Echo {renderVersionPill()}
             </div>
             <div className="brand-tag">
               {storageMode === 'remote' ? t('方案 A・雲端主機串流') : t('個人專屬離線音樂播放器')}
@@ -1918,15 +1922,6 @@ export const App: React.FC = () => {
           </div>
 
           <div className="import-actions">
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={closeLibrary}
-              title={t('回到精簡畫面')}
-              aria-label={t('回到精簡畫面')}
-            >
-              <Minimize2 size={19} />
-            </button>
             {storageMode === 'local' && (
               <>
                 <button
@@ -1977,7 +1972,7 @@ export const App: React.FC = () => {
 
         {/* Android 手機快捷分類條 */}
         <div className="mobile-playlist-strip mobile-only">
-          <span className="version-tag mobile-ver-pill">{APP_VERSION}</span>
+          {renderVersionPill('mobile-ver-pill')}
           <button
             type="button"
             className={`pill-chip ${activeTab.kind === 'favorites' ? 'is-active' : ''}`}
