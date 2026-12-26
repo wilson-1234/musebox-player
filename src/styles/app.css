@@ -4092,14 +4092,14 @@ dialog::backdrop {
   user-select: text;
 }
 
-/* ===================== v3 精簡播放畫面：只有歌名與播放鍵 ===================== */
+/* ===================== v3 精簡播放畫面 ===================== */
 .simple-player {
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-content: center;
   justify-items: center;
-  gap: clamp(2rem, 7vh, 4rem);
+  gap: clamp(1rem, 3.5vh, 2rem);
   padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem max(1.5rem, env(safe-area-inset-bottom));
   background: var(--bg-base);
   touch-action: pan-y;
@@ -4107,11 +4107,19 @@ dialog::backdrop {
   -webkit-user-select: none;
 }
 
+.simple-player .track-cover {
+  inline-size: min(76vw, 40vh, 24rem);
+  block-size: auto;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  /* 滑動換歌時不要變成拖曳圖片 */
+  pointer-events: none;
+}
+
 .simple-title {
-  align-self: end;
   margin: 0;
   max-inline-size: min(100%, 44rem);
-  font-size: clamp(1.6rem, 1.1rem + 2.4vw, 2.75rem);
+  font-size: clamp(1.35rem, 1.1rem + 1.2vw, 2rem);
   font-weight: 700;
   line-height: 1.35;
 }
@@ -4119,7 +4127,7 @@ dialog::backdrop {
 .simple-title button {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 3;
   overflow: hidden;
   inline-size: 100%;
   padding: 0.25rem 0.5rem;
@@ -4132,10 +4140,73 @@ dialog::backdrop {
   cursor: pointer;
 }
 
+.simple-controls {
+  display: flex;
+  align-items: center;
+  gap: clamp(1rem, 6vw, 2rem);
+}
+
+.simple-skip-btn,
+.simple-repeat-btn {
+  display: grid;
+  place-items: center;
+  inline-size: 3.5rem;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.simple-skip-btn svg {
+  inline-size: 1.9rem;
+  block-size: 1.9rem;
+}
+
+.simple-repeat-btn {
+  inline-size: 3rem;
+  color: var(--text-muted);
+}
+
+.simple-repeat-btn.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.simple-skip-btn:hover:not(:disabled),
+.simple-repeat-btn:not(.is-on):hover {
+  background: var(--bg-hover);
+}
+
+.simple-skip-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 手機橫放：專輯圖在左，歌名與按鈕在右 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .simple-player {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 2rem;
+    row-gap: 0.5rem;
+  }
+
+  .simple-player .track-cover {
+    grid-row: 1 / span 3;
+    align-self: center;
+    inline-size: min(36vw, 70vh);
+  }
+
+  .simple-title button {
+    -webkit-line-clamp: 2;
+  }
+}
+
 .simple-play-btn {
   display: grid;
   place-items: center;
-  inline-size: clamp(6rem, 26vmin, 8.5rem);
+  inline-size: clamp(4.75rem, 20vmin, 6rem);
   aspect-ratio: 1;
   border: 0;
   border-radius: 50%;
@@ -4169,7 +4240,9 @@ dialog::backdrop {
 }
 
 .simple-title button:focus-visible,
-.simple-play-btn:focus-visible {
+.simple-play-btn:focus-visible,
+.simple-skip-btn:focus-visible,
+.simple-repeat-btn:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 4px;
 }

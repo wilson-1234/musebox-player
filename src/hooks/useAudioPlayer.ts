@@ -19,6 +19,7 @@ export interface AbLoopState {
   b: number | null;
 }
 
+const COVER_HEAD_BYTES = 3 * 1024 * 1024;
 const LAST_PLAYBACK_STORAGE_KEY = 'musebox_last_playback_v1';
 
 interface SavedPlaybackSnapshot {
@@ -67,6 +68,23 @@ function writeSavedPlaybackSnapshot(snapshot: SavedPlaybackSnapshot): void {
   } catch {
     // 忽略儲存空間不足等非致命錯誤
   }
+}
+
+/** 讀出音檔內嵌封面；http(s) 音檔（Android App、音樂主機）先只讀檔頭，省流量 */
+async function readCoverFromUrl(url: string): Promise<string | null> {
+  if (url.startsWith('blob:')) {
+    return extractCoverFromAudioBlob(await (await fetch(url)).blob());
+  }
+  const res = await fetch(url, { headers: { Range: `bytes=0-${COVER_HEAD_BYTES - 1}` } });
+  if (!res.ok) return null;
+  const head = await res.blob();
+  const cover = await extractCoverFromAudioBlob(head);
+  if (cover || head.size < COVER_HEAD_BYTES) return cover;
+  // MP4／M4A 的檔案不完整就解析不了，這種格式才讀整個檔案
+  const signature = await head.slice(4, 8).text();
+  if (signature !== 'ftyp') return null;
+  const full = await fetch(url);
+  return full.ok ? extractCoverFromAudioBlob(await full.blob()) : null;
 }
 
 interface UseAudioPlayerOptions {
@@ -365,14 +383,11 @@ export function useAudioPlayer({
 
       // v1.14：本機曲目若尚無內嵌封面，於播放啟動後背景零延遲補抓並持久化
       if (
-        url.startsWith('blob:') &&
         !track?.coverDataUrl &&
         !coverCheckedIdsRef.current.has(trackId)
       ) {
         coverCheckedIdsRef.current.add(trackId);
-        void fetch(url)
-          .then((res) => res.blob())
-          .then((blob) => extractCoverFromAudioBlob(blob))
+        void readCoverFromUrl(url)
           .then((coverDataUrl) => {
             if (coverDataUrl) {
               onCoverResolved?.(trackId, coverDataUrl);

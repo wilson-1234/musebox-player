@@ -1681,12 +1681,15 @@ export const App: React.FC = () => {
 
       {isSimpleView ? (
         <SimplePlayer
+          track={tracks.length > 0 ? player.currentTrack : null}
           title={simpleTitle}
           isPlaying={player.isPlaying}
           isDisabled={isLoading || isRestoringAccess}
           onTogglePlay={handleSimplePlay}
           onPrev={player.playPrev}
           onNext={() => player.playNext(false)}
+          repeatMode={player.repeatMode}
+          onCycleRepeat={player.cycleRepeatMode}
           onOpenLibrary={openLibrary}
           volume={player.isMuted ? 0 : player.volume}
           sleepTimerMode={player.sleepTimerMode}

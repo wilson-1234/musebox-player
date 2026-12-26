@@ -1,20 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play, Repeat, Repeat1, SkipBack, SkipForward } from 'lucide-react';
 import { SleepTimerMode } from '../hooks/useAudioPlayer';
+import { RepeatMode, Track } from '../types/music';
 import { formatDuration } from '../utils/formatters';
 import { useI18n } from '../utils/i18n';
 import { ModalDialog } from './ModalDialog';
+import { REPEAT_LABELS } from './PlayerBar';
+import { TrackCover } from './TrackCover';
 
 interface SimplePlayerProps {
+  track: Track | null;
   title: string;
   isPlaying: boolean;
   isDisabled: boolean;
+  repeatMode: RepeatMode;
   volume: number;
   sleepTimerMode: SleepTimerMode;
   sleepRemainingSec: number;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
+  onCycleRepeat: () => void;
   onOpenLibrary: () => void;
   onVolumeChange: (volume: number) => void;
   onSetSleepTimerMinutes: (minutes: number) => void;
@@ -28,19 +34,22 @@ const LONG_PRESS_MOVE_PX = 10;
 const SLEEP_PRESETS = [15, 30, 60];
 
 /**
- * v3 精簡播放畫面：只有歌名與播放鍵。
+ * v3 精簡播放畫面：專輯圖、歌名、上一首／播放／下一首、重複播放。
  * 點歌名開曲庫、長按歌名開音量與定時關閉、左右滑動換歌、雙擊空白處播放／暫停。
  */
 export const SimplePlayer: React.FC<SimplePlayerProps> = ({
+  track,
   title,
   isPlaying,
   isDisabled,
+  repeatMode,
   volume,
   sleepTimerMode,
   sleepRemainingSec,
   onTogglePlay,
   onPrev,
   onNext,
+  onCycleRepeat,
   onOpenLibrary,
   onVolumeChange,
   onSetSleepTimerMinutes,
@@ -98,6 +107,7 @@ export const SimplePlayer: React.FC<SimplePlayerProps> = ({
         onTogglePlay();
       }}
     >
+      <TrackCover track={track} size="xl" isPlaying={isPlaying} />
       <h1 className="simple-title">
         <button
           type="button"
@@ -123,18 +133,47 @@ export const SimplePlayer: React.FC<SimplePlayerProps> = ({
           {title}
         </button>
       </h1>
+      <div className="simple-controls">
+        <button
+          type="button"
+          className="simple-skip-btn"
+          onClick={onPrev}
+          disabled={isDisabled}
+          aria-label={t('上一首')}
+        >
+          <SkipBack fill="currentColor" />
+        </button>
+        <button
+          type="button"
+          className="simple-play-btn"
+          onClick={onTogglePlay}
+          disabled={isDisabled}
+          aria-label={isPlaying ? t('暫停') : t('播放')}
+        >
+          {isPlaying ? (
+            <Pause fill="currentColor" strokeWidth={0} />
+          ) : (
+            <Play fill="currentColor" strokeWidth={0} className="simple-play-icon" />
+          )}
+        </button>
+        <button
+          type="button"
+          className="simple-skip-btn"
+          onClick={onNext}
+          disabled={isDisabled}
+          aria-label={t('下一首')}
+        >
+          <SkipForward fill="currentColor" />
+        </button>
+      </div>
       <button
         type="button"
-        className="simple-play-btn"
-        onClick={onTogglePlay}
-        disabled={isDisabled}
-        aria-label={isPlaying ? t('暫停') : t('播放')}
+        className={`simple-repeat-btn ${repeatMode !== 'off' ? 'is-on' : ''}`}
+        onClick={onCycleRepeat}
+        aria-label={t(REPEAT_LABELS[repeatMode])}
+        title={t(REPEAT_LABELS[repeatMode])}
       >
-        {isPlaying ? (
-          <Pause fill="currentColor" strokeWidth={0} />
-        ) : (
-          <Play fill="currentColor" strokeWidth={0} className="simple-play-icon" />
-        )}
+        {repeatMode === 'one' ? <Repeat1 /> : <Repeat />}
       </button>
     </main>
 

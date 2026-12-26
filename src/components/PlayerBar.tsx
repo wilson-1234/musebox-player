@@ -66,7 +66,7 @@ interface PlayerBarProps {
   onSelectArtist?: (artist: string) => void;
 }
 
-const REPEAT_LABELS: Record<RepeatMode, string> = {
+export const REPEAT_LABELS: Record<RepeatMode, string> = {
   off: '循環播放：關閉',
   all: '循環播放：全部列表循環',
   one: '循環播放：單曲循環',
