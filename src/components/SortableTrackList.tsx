@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import {
   GENRE_EMOJI,
+  SEASON_EMOJI,
   LANGUAGE_BADGE_COLORS,
   ListDensity,
   Track,
@@ -117,7 +118,7 @@ const SortableTrackRow: React.FC<RowProps> = ({
   onRemoveTrack,
   onOpenMobileMenu,
 }) => {
-  const { locale, t, langLabel, genreLabel } = useI18n();
+  const { locale, t, langLabel, genreLabel, seasonLabel } = useI18n();
   const {
     attributes,
     listeners,
@@ -222,6 +223,16 @@ const SortableTrackRow: React.FC<RowProps> = ({
                   {GENRE_EMOJI[g]}
                 </span>
                 <span className="genre-badge-text">{genreLabel(g)}</span>
+              </span>
+            ))}
+            {track.seasons?.map((s) => (
+              <span
+                key={s}
+                className={`season-badge season-${s}`}
+                title={`${locale === 'en' ? 'Season: ' : '季節：'}${seasonLabel(s)}`}
+              >
+                <span aria-hidden="true">{SEASON_EMOJI[s]}</span>
+                <span className="season-badge-text">{seasonLabel(s)}</span>
               </span>
             ))}
           </div>
@@ -486,7 +497,7 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
   const menuTrackIndex = menuTrackId ? tracks.findIndex((t) => t.id === menuTrackId) : -1;
   const menuTrack = menuTrackIndex >= 0 ? tracks[menuTrackIndex] : null;
 
-  const { locale, t, langLabel, genreLabel } = useI18n();
+  const { locale, t, langLabel, genreLabel, seasonLabel } = useI18n();
   const effectiveReorder = allowCustomReorder && !isSelectionMode;
 
   return (
@@ -575,6 +586,9 @@ export const SortableTrackList: React.FC<SortableTrackListProps> = ({
               {menuTrack.artist} · {langLabel(menuTrack.language)}
               {menuTrack.genres?.length
                 ? ` · ${menuTrack.genres.map((g) => genreLabel(g)).join(locale === 'en' ? ', ' : '、')}`
+                : ''}
+              {menuTrack.seasons?.length
+                ? ` · ${menuTrack.seasons.map((s) => `${SEASON_EMOJI[s]} ${seasonLabel(s)}`).join(' ')}`
                 : ''}{' '}
               · {t('檔案日期')}{' '}
               {menuTrack.fileDateSynced && menuTrack.fileDate > 0

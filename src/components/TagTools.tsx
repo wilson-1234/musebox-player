@@ -6,11 +6,15 @@ import {
   GENRE_ORDER,
   LANGUAGE_BADGE_COLORS,
   LANGUAGE_LABELS,
+  SEASON_EMOJI,
+  SEASON_ORDER,
   SongGenre,
   SongLanguage,
+  SongSeason,
   Track,
 } from '../types/music';
 import { splitCreators } from '../utils/classifier';
+import { getCurrentSeason } from '../utils/songTags';
 import { useI18n } from '../utils/i18n';
 
 /* ===================== 1. 多選批次設定語言／風格 ===================== */
@@ -156,19 +160,141 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
   );
 };
 
+/** 多選批次設定季節：加上、移除，或整個取代（取代成空的＝清除季節） */
+export interface BatchSeasonPatch {
+  seasons: SongSeason[];
+  mode: 'add' | 'remove' | 'replace';
+}
+
+export function applyBatchSeason(current: SongSeason[] | undefined, patch: BatchSeasonPatch): SongSeason[] {
+  const had = current || [];
+  return SEASON_ORDER.filter((s) => {
+    const picked = patch.seasons.includes(s);
+    if (patch.mode === 'replace') return picked;
+    if (patch.mode === 'remove') return had.includes(s) && !picked;
+    return had.includes(s) || picked;
+  });
+}
+
+interface BatchSeasonModalProps {
+  trackCount: number;
+  isOpen: boolean;
+  onClose: () => void;
+  onApply: (patch: BatchSeasonPatch) => Promise<void>;
+}
+
+export const BatchSeasonModal: React.FC<BatchSeasonModalProps> = ({
+  trackCount,
+  isOpen,
+  onClose,
+  onApply,
+}) => {
+  const { locale, seasonLabel } = useI18n();
+  const isEn = locale === 'en';
+  const [seasons, setSeasons] = useState<SongSeason[]>([]);
+  const [mode, setMode] = useState<BatchSeasonPatch['mode']>('add');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSeasons([]);
+      setMode('add');
+      setBusy(false);
+    }
+  }, [isOpen]);
+
+  const toggleSeason = (s: SongSeason) =>
+    setSeasons((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
+
+  const nothingToDo = mode !== 'replace' && seasons.length === 0;
+  const modes: { value: BatchSeasonPatch['mode']; label: string }[] = [
+    { value: 'add', label: isEn ? 'Add' : '加上' },
+    { value: 'remove', label: isEn ? 'Remove' : '移除' },
+    { value: 'replace', label: isEn ? 'Replace (none selected = clear)' : '取代（都不選＝清除季節）' },
+  ];
+
+  return (
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isEn ? `Set Season (${trackCount} songs)` : `設季節（${trackCount} 首）`}
+    >
+      <form
+        className="form-stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (nothingToDo || busy) return;
+          setBusy(true);
+          await onApply({ seasons, mode });
+          setBusy(false);
+          onClose();
+        }}
+      >
+        <div className="form-field">
+          <span className="form-label-text">{isEn ? 'Seasons' : '季節'}</span>
+          <div className="genre-chip-picker" role="group" aria-label={isEn ? 'Seasons' : '季節'}>
+            {SEASON_ORDER.map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={`genre-chip season-${s} ${seasons.includes(s) ? 'is-selected' : ''}`}
+                aria-pressed={seasons.includes(s)}
+                onClick={() => toggleSeason(s)}
+              >
+                <span aria-hidden>{SEASON_EMOJI[s]}</span>
+                {seasonLabel(s)}
+              </button>
+            ))}
+          </div>
+          <div className="batch-mode-row" role="radiogroup" aria-label={isEn ? 'Apply mode' : '套用方式'}>
+            {modes.map((m) => (
+              <label key={m.value}>
+                <input
+                  type="radio"
+                  name="batch-season-mode"
+                  checked={mode === m.value}
+                  onChange={() => setMode(m.value)}
+                />
+                {m.label}
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            {isEn ? 'Cancel' : '取消'}
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={nothingToDo || busy}>
+            {busy
+              ? isEn
+                ? 'Applying...'
+                : '套用中…'
+              : isEn
+                ? `Apply to ${trackCount} songs`
+                : `套用到 ${trackCount} 首`}
+          </button>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+};
+
 /* ===================== 2. 列表上方的語言／風格快速篩選 ===================== */
 
 export interface TagFilter {
   language?: SongLanguage;
   genre?: SongGenre;
+  season?: SongSeason;
 }
 
 export function applyTagFilter(tracks: Track[], filter: TagFilter): Track[] {
-  if (!filter.language && !filter.genre) return tracks;
+  if (!filter.language && !filter.genre && !filter.season) return tracks;
   return tracks.filter(
     (t) =>
       (!filter.language || t.language === filter.language) &&
-      (!filter.genre || t.genres?.includes(filter.genre))
+      (!filter.genre || t.genres?.includes(filter.genre)) &&
+      (!filter.season || t.seasons?.includes(filter.season))
   );
 }
 
@@ -176,10 +302,12 @@ interface TagFilterBarProps {
   tracks: Track[];
   filter: TagFilter;
   onChange: (next: TagFilter) => void;
+  /** 已經在某一季的清單裡時，不需要再顯示季節膠囊 */
+  hideSeasons?: boolean;
 }
 
-export const TagFilterBar: React.FC<TagFilterBarProps> = ({ tracks, filter, onChange }) => {
-  const { locale, langLabel, genreLabel } = useI18n();
+export const TagFilterBar: React.FC<TagFilterBarProps> = ({ tracks, filter, onChange, hideSeasons }) => {
+  const { locale, t, langLabel, genreLabel, seasonLabel } = useI18n();
   const isEn = locale === 'en';
   // 先依語言篩，再計算各風格數量，讓數字跟點下去的結果一致
   const langScoped = useMemo(
@@ -188,11 +316,22 @@ export const TagFilterBar: React.FC<TagFilterBarProps> = ({ tracks, filter, onCh
   );
   const genreCounts = useMemo(() => {
     const counts = new Map<SongGenre, number>();
-    for (const t of langScoped) for (const g of t.genres || []) counts.set(g, (counts.get(g) || 0) + 1);
+    for (const t of applyTagFilter(langScoped, { season: filter.season }))
+      for (const g of t.genres || []) counts.set(g, (counts.get(g) || 0) + 1);
     return GENRE_ORDER.filter((g) => (counts.get(g) || 0) > 0)
       .map((g) => ({ g, n: counts.get(g) || 0 }))
       .sort((a, b) => b.n - a.n);
-  }, [langScoped]);
+  }, [langScoped, filter.season]);
+  // 當季排第一；沒有歌的季節不顯示（正在篩選的那一季例外，才能點掉）
+  const currentSeason = getCurrentSeason();
+  const seasonCounts = useMemo(() => {
+    if (hideSeasons) return [];
+    const scoped = applyTagFilter(langScoped, { genre: filter.genre });
+    const start = SEASON_ORDER.indexOf(currentSeason);
+    return [...SEASON_ORDER.slice(start), ...SEASON_ORDER.slice(0, start)]
+      .map((s) => ({ s, n: scoped.filter((track) => track.seasons?.includes(s)).length }))
+      .filter(({ s, n }) => n > 0 || s === filter.season);
+  }, [currentSeason, filter.genre, filter.season, hideSeasons, langScoped]);
   const langCounts = useMemo(() => {
     const counts = new Map<SongLanguage, number>();
     for (const t of tracks) counts.set(t.language, (counts.get(t.language) || 0) + 1);
@@ -201,10 +340,10 @@ export const TagFilterBar: React.FC<TagFilterBarProps> = ({ tracks, filter, onCh
       .map((l) => ({ l, n: counts.get(l) || 0 }));
   }, [tracks]);
 
-  const active = Boolean(filter.language || filter.genre);
+  const active = Boolean(filter.language || filter.genre || filter.season);
 
   return (
-    <div className="tag-filter-bar" aria-label={isEn ? 'Filter by language & genre' : '依語言與風格篩選'}>
+    <div className="tag-filter-bar" aria-label={isEn ? 'Filter by language, genre & season' : '依語言、風格與季節篩選'}>
       <select
         className="tag-filter-lang"
         aria-label={isEn ? 'Filter language' : '篩選語言'}
@@ -220,7 +359,21 @@ export const TagFilterBar: React.FC<TagFilterBarProps> = ({ tracks, filter, onCh
           </option>
         ))}
       </select>
-      <div className="tag-filter-chips" role="group" aria-label={isEn ? 'Filter genre' : '篩選風格'}>
+      <div className="tag-filter-chips" role="group" aria-label={isEn ? 'Filter season & genre' : '篩選季節與風格'}>
+        {seasonCounts.map(({ s, n }) => (
+          <button
+            key={s}
+            type="button"
+            className={`genre-chip season-${s} ${filter.season === s ? 'is-selected' : ''}`}
+            aria-pressed={filter.season === s}
+            title={s === currentSeason ? t('當季推薦') : undefined}
+            onClick={() => onChange({ ...filter, season: filter.season === s ? undefined : s })}
+          >
+            <span aria-hidden>{SEASON_EMOJI[s]}</span>
+            {seasonLabel(s)}
+            <span className="tag-filter-count">{n}</span>
+          </button>
+        ))}
         {genreCounts.map(({ g, n }) => (
           <button
             key={g}

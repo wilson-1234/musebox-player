@@ -1,19 +1,36 @@
-import { GENRE_LABELS, LANGUAGE_LABELS, SortField, SortOrder, Track } from '../types/music';
+import { GENRE_LABELS, LANGUAGE_LABELS, SongSeason, SortField, SortOrder, Track } from '../types/music';
 
 const naturalCollator = new Intl.Collator(['zh-Hant', 'ja', 'ko', 'en'], {
   numeric: true,
   sensitivity: 'base',
 });
 
+const SEASON_SEARCH_TERMS: Record<SongSeason, string[]> = {
+  spring: ['春天', '春季', 'spring'],
+  summer: ['夏天', '夏季', 'summer'],
+  autumn: ['秋天', '秋季', 'autumn', 'fall'],
+  winter: ['冬天', '冬季', 'winter'],
+};
+
+/** 從頭比對，英文至少 3 個字母，避免搜尋「in」「all」時把整季的歌都帶出來 */
+function seasonsMatchingQuery(q: string): SongSeason[] {
+  if (/^[a-z]{1,2}$/.test(q)) return [];
+  return (Object.keys(SEASON_SEARCH_TERMS) as SongSeason[]).filter((s) =>
+    SEASON_SEARCH_TERMS[s].some((term) => term.startsWith(q))
+  );
+}
+
 export function filterTracksByQuery(tracks: Track[], query: string): Track[] {
   const q = query.trim().toLowerCase();
   if (!q) return tracks;
+  const seasonHits = seasonsMatchingQuery(q);
 
   return tracks.filter((t) => {
     const langLabel = LANGUAGE_LABELS[t.language] || '';
     const genreLabels = (t.genres || []).map((g) => GENRE_LABELS[g] || '').join(' ');
     return (
       genreLabels.toLowerCase().includes(q) ||
+      seasonHits.some((s) => t.seasons?.includes(s)) ||
       t.title.toLowerCase().includes(q) ||
       t.artist.toLowerCase().includes(q) ||
       t.album.toLowerCase().includes(q) ||

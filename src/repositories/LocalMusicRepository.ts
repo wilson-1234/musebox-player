@@ -629,6 +629,10 @@ export class LocalMusicRepository implements IMusicRepository {
         next.genres = gg.genres;
         next.isGenreManual = true;
       }
+      if (g.isSeasonManual) {
+        next.seasons = g.seasons;
+        next.isSeasonManual = true;
+      }
       merged.set(target.id, next);
       idMap.set(g.id, target.id);
     }
@@ -1716,6 +1720,8 @@ export class LocalMusicRepository implements IMusicRepository {
         isLanguageManual: t.isLanguageManual,
         genres: t.genres,
         isGenreManual: t.isGenreManual,
+        seasons: t.seasons,
+        isSeasonManual: t.isSeasonManual,
       })),
     };
     return JSON.stringify(payload, null, 2);
@@ -1747,6 +1753,8 @@ export class LocalMusicRepository implements IMusicRepository {
             isLanguageManual: item.isLanguageManual ?? target.isLanguageManual,
             genres: Array.isArray(item.genres) ? item.genres : target.genres,
             isGenreManual: item.isGenreManual ?? target.isGenreManual,
+            seasons: Array.isArray(item.seasons) ? item.seasons : target.seasons,
+            isSeasonManual: item.isSeasonManual ?? target.isSeasonManual,
           });
           tracksUpdated++;
         }

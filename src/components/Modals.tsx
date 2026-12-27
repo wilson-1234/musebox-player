@@ -20,7 +20,10 @@ import {
   LANGUAGE_LABELS,
   GENRE_EMOJI,
   GENRE_ORDER,
+  SEASON_EMOJI,
+  SEASON_ORDER,
   SongGenre,
+  SongSeason,
   Playlist,
   SongLanguage,
   StorageSourceType,
@@ -30,7 +33,7 @@ import {
 import { ModalDialog } from './ModalDialog';
 import { useI18n } from '../utils/i18n';
 
-export const APP_VERSION = 'v3.2.0';
+export const APP_VERSION = 'v3.3.0';
 
 /* ===================== 0. 針對 Windows 與 Android 超大曲庫 (1,800+ 首) 極速匯入選單 ===================== */
 interface BulkImportModalProps {
@@ -209,6 +212,7 @@ interface TrackEditModalProps {
       album: string;
       language: SongLanguage;
       genres: SongGenre[];
+      seasons: SongSeason[];
     }
   ) => Promise<void>;
 }
@@ -220,7 +224,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
   getFileLocation,
   onNotify,
 }) => {
-  const { locale, langLabel, genreLabel } = useI18n();
+  const { locale, langLabel, genreLabel, seasonLabel } = useI18n();
   const isEn = locale === 'en';
   const [title, setTitle] = useState('');
   const [fileLocation, setFileLocation] = useState('');
@@ -262,6 +266,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
   const [album, setAlbum] = useState('');
   const [language, setLanguage] = useState<SongLanguage>('zh');
   const [genres, setGenres] = useState<SongGenre[]>([]);
+  const [seasons, setSeasons] = useState<SongSeason[]>([]);
 
   useEffect(() => {
     if (track) {
@@ -270,11 +275,16 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
       setAlbum(track.album);
       setLanguage(track.language);
       setGenres(track.genres ? [...track.genres] : []);
+      setSeasons(track.seasons ? [...track.seasons] : []);
     }
   }, [track]);
 
   const toggleGenre = (g: SongGenre) => {
     setGenres((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
+  };
+
+  const toggleSeason = (s: SongSeason) => {
+    setSeasons((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -286,6 +296,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
       album: album.trim() || '單曲 / 未分類專輯',
       language,
       genres: GENRE_ORDER.filter((g) => genres.includes(g)),
+      seasons: SEASON_ORDER.filter((s) => seasons.includes(s)),
     });
     onClose();
   };
@@ -360,6 +371,24 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({
                 >
                   <span aria-hidden>{GENRE_EMOJI[g]}</span>
                   {genreLabel(g)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="form-field">
+            <span className="form-label-text">{isEn ? 'Seasons (optional)' : '季節（選填）'}</span>
+            <div className="genre-chip-picker" role="group" aria-label={isEn ? 'Seasons' : '季節'}>
+              {SEASON_ORDER.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={`genre-chip season-${s} ${seasons.includes(s) ? 'is-selected' : ''}`}
+                  aria-pressed={seasons.includes(s)}
+                  onClick={() => toggleSeason(s)}
+                >
+                  <span aria-hidden>{SEASON_EMOJI[s]}</span>
+                  {seasonLabel(s)}
                 </button>
               ))}
             </div>

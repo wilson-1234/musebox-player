@@ -6,12 +6,16 @@ import {
   GENRE_ORDER,
   LANGUAGE_BADGE_COLORS,
   LANGUAGE_LABELS,
+  SEASON_EMOJI,
+  SEASON_ORDER,
   SongGenre,
   SongLanguage,
+  SongSeason,
   Track,
 } from '../types/music';
 import { splitCreators } from '../utils/classifier';
 import { getCoverGradient } from '../utils/formatters';
+import { getCurrentSeason } from '../utils/songTags';
 import { useI18n } from '../utils/i18n';
 
 interface ArtistGridProps {
@@ -407,6 +411,77 @@ export const GenreCategoryGrid: React.FC<GenreGridProps> = ({
           </div>
         </div>
       ))}
+    </div>
+  );
+};
+
+interface SeasonGridProps {
+  tracks: Track[];
+  onSelectSeason: (season: SongSeason) => void;
+  onPlaySeasonAll: (season: SongSeason, trackIds: string[]) => void;
+}
+
+/** 四季卡片：當季排第一並標「當季推薦」，其餘依季節順序接在後面 */
+export const SeasonCategoryGrid: React.FC<SeasonGridProps> = ({
+  tracks,
+  onSelectSeason,
+  onPlaySeasonAll,
+}) => {
+  const { locale, t, seasonLabel } = useI18n();
+  const isEn = locale === 'en';
+  const current = getCurrentSeason();
+  const groups = useMemo(() => {
+    const start = SEASON_ORDER.indexOf(current);
+    return [...SEASON_ORDER.slice(start), ...SEASON_ORDER.slice(0, start)].map((season) => ({
+      season,
+      matched: tracks.filter((track) => track.seasons?.includes(season)),
+    }));
+  }, [current, tracks]);
+
+  return (
+    <div className="category-grid category-grid--season">
+      {groups.map(({ season, matched }) => {
+        const label = seasonLabel(season);
+        const playLabel = isEn ? `Play all ${label} songs` : `播放全部「${label}」歌曲`;
+        return (
+          <div
+            key={season}
+            className={`category-card category-card--lang category-card--season season-${season} ${
+              season === current ? 'is-current' : ''
+            }`}
+            onClick={() => onSelectSeason(season)}
+          >
+            <div className="category-lang-top">
+              <span className="season-card-emoji" aria-hidden>
+                {SEASON_EMOJI[season]}
+              </span>
+              <button
+                type="button"
+                className="category-play-btn"
+                aria-label={playLabel}
+                title={playLabel}
+                disabled={matched.length === 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPlaySeasonAll(
+                    season,
+                    matched.map((track) => track.id)
+                  );
+                }}
+              >
+                <Play size={16} className="play-offset" />
+              </button>
+            </div>
+            <div className="category-info">
+              <h3 className="category-title">{label}</h3>
+              <p className="category-sub">
+                {isEn ? `${matched.length} songs` : `${matched.length} 首歌曲`}
+              </p>
+              {season === current && <span className="season-now-badge">{t('當季推薦')}</span>}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 };

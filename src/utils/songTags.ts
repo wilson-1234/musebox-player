@@ -1,4 +1,5 @@
-import { GENRE_ORDER, SongGenre, SongLanguage, Track } from '../types/music';
+import { GENRE_ORDER, SEASON_ORDER, SongGenre, SongLanguage, SongSeason, Track } from '../types/music';
+import { splitCreators } from './classifier';
 import { extractTagFeatures, lyricSnippetForModel, predictWithModel, TagModel } from './tagModel';
 
 /**
@@ -7,7 +8,9 @@ import { extractTagFeatures, lyricSnippetForModel, predictWithModel, TagModel } 
  * 1. 內建 AI 標籤檔 public/echo-tags.json：由 AI（Claude）逐首閱讀「檔名 + 創作者 + 歌詞前幾句」
  *    為整個曲庫標註語言與 1～3 個風格，網頁版與 Android App 都會在啟動時讀取。
  * 2. 標籤檔沒有的新歌：用 detectSmartGenres() 的規則從檔名、歌詞推測。
- * 3. 使用者手動編輯（isLanguageManual / isGenreManual）永遠優先。
+ * 3. 使用者手動編輯（isLanguageManual / isGenreManual / isSeasonManual）永遠優先。
+ *
+ * 季節標籤（v3.3）用同樣的三層：手動 → 標籤檔的 s 欄位 → detectSmartSeasons()。
  */
 
 interface TagPackEntry {
@@ -17,6 +20,8 @@ interface TagPackEntry {
   g: string[];
   /** 1 = AI 也不確定 */
   u?: number;
+  /** 季節（沒有季節感的歌省略） */
+  s?: string[];
 }
 
 export interface TagPack {
@@ -38,6 +43,7 @@ const PACK_LANG_MAP: Record<string, SongLanguage> = {
 };
 
 const VALID_GENRES = new Set<string>(GENRE_ORDER);
+const VALID_SEASONS = new Set<string>(SEASON_ORDER);
 
 /** 與標籤檔產生腳本一致的檔名正規化：取檔名、去副檔名、NFC、小寫、合併空白 */
 export function tagKeyFromFileName(fileName: string): string {
@@ -144,6 +150,88 @@ export function detectSmartGenres(params: {
   return found.slice(0, 3);
 }
 
+/* ===================== 季節（v3.3） ===================== */
+
+/** 依北半球／台灣的月份判斷現在是哪一季 */
+export function getCurrentSeason(date = new Date()): SongSeason {
+  const month = date.getMonth() + 1;
+  if (month >= 3 && month <= 5) return 'spring';
+  if (month >= 6 && month <= 8) return 'summer';
+  if (month >= 9 && month <= 11) return 'autumn';
+  return 'winter';
+}
+
+const SEASON_WORDS: Record<SongSeason, RegExp> = {
+  spring: /春天|春日|春[風风]|春雨|春光|春暖|春不晚|[櫻樱]花|桃花|踏青|\bspring\b|sakura/gi,
+  summer:
+    /夏天|夏日|盛夏|仲夏|初夏|夏夜|夏[風风]|海[邊边]|沙[灘滩]|[蟬蝉][鳴鸣]|西瓜|炙[熱热]|\bsummer\b|midsummer/gi,
+  autumn:
+    /秋天|秋日|秋[風风]|秋雨|秋[葉叶]|深秋|初秋|[楓枫][葉叶]|落[葉叶]|[銀银]杏|中秋|\bautumn\b|\bseptember\b/gi,
+  winter:
+    /冬天|冬季|冬日|冬夜|冬眠|[過过][個个]冬|大雪|初雪|[飛飞]雪|下雪|落雪|暴雪|雪花|冰雪|寒冬|[嚴严]冬|[聖圣][誕诞]|耶[誕诞]|跨年|除夕|梅花|\bwinter\b|\bchristmas\b|\bsnow(?:ing|fall)?\b/gi,
+};
+
+/** 含季節字但和季節無關的詞，比對前先拿掉 */
+const NOT_SEASON = /青春|春[藥药]|[華华]夏|秋[後后]算[帳账]|雪上加霜|5 seconds of summer/gi;
+
+/** 去掉 LRC 標籤、時間戳與「作詞：○○」這類署名行，避免人名被當成季節 */
+function lyricTextForSeason(lyrics: string): string {
+  return lyrics
+    .replace(/\[[^\]]*\]|<[\d:.]+>/g, '')
+    .split('\n')
+    .filter((line) => !/^[^:：]{1,24}[:：]/.test(line.trim()) || line.length > 60)
+    .join('\n');
+}
+
+/**
+ * 推測新歌的季節：歌名命中就直接標；歌詞要有 2 個以上不同意象詞，或同一個詞出現 3 次以上。
+ * 只看歌名與歌詞，歌手名（宋冬野、於冬然…）不列入。
+ */
+export function detectSmartSeasons(params: {
+  title?: string;
+  artist?: string;
+  lyrics?: string;
+}): SongSeason[] {
+  const { title = '', artist = '', lyrics = '' } = params;
+  let name = title;
+  for (const creator of splitCreators(artist)) name = name.split(creator).join(' ');
+  name = name.replace(NOT_SEASON, ' ');
+  const byTitle = SEASON_ORDER.filter((s) => name.search(SEASON_WORDS[s]) >= 0);
+  if (byTitle.length > 0) return byTitle.slice(0, 2);
+  if (!lyrics) return [];
+
+  const text = lyricTextForSeason(lyrics).replace(NOT_SEASON, ' ');
+  const scored: { season: SongSeason; score: number }[] = [];
+  for (const season of SEASON_ORDER) {
+    const counts = new Map<string, number>();
+    for (const w of text.match(SEASON_WORDS[season]) || []) {
+      const word = w.toLowerCase();
+      counts.set(word, (counts.get(word) || 0) + 1);
+    }
+    const times = Array.from(counts.values());
+    if (counts.size >= 2 || times.some((n) => n >= 3)) {
+      scored.push({ season, score: counts.size * 2 + times.reduce((a, b) => a + b, 0) });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score);
+  // 只取最高分；兩季都很明確而且分數接近才保留兩個
+  const keepTwo = scored.length > 1 && scored[1].score >= 8 && scored[0].score - scored[1].score <= 2;
+  return scored.slice(0, keepTwo ? 2 : 1).map((x) => x.season);
+}
+
+/** 規則推測要掃完整歌詞，同一筆歌曲資料只算一次 */
+const seasonRuleCache = new WeakMap<Track, SongSeason[] | undefined>();
+
+function resolveSeasons(track: Track, entry: TagPackEntry | undefined): SongSeason[] | undefined {
+  if (track.isSeasonManual) return track.seasons;
+  if (entry) return entry.s?.filter((s): s is SongSeason => VALID_SEASONS.has(s));
+  if (!seasonRuleCache.has(track)) {
+    const found = detectSmartSeasons(track);
+    seasonRuleCache.set(track, found.length > 0 ? found : undefined);
+  }
+  return seasonRuleCache.get(track);
+}
+
 /** 依台語／粵語常用字補強語言判斷（只在原本判為華語時使用） */
 export function refineChineseDialect(lyrics: string | undefined, text: string): SongLanguage | null {
   const sample = `${text} ${(lyrics || '').slice(0, 1500)}`;
@@ -156,7 +244,7 @@ export function refineChineseDialect(lyrics: string | undefined, text: string): 
 
 /**
  * 將 AI 標籤檔／規則推測套用到歌曲清單（不寫入資料庫，作為顯示層）。
- * 手動設定的語言與風格不會被覆蓋。
+ * 手動設定的語言、風格與季節不會被覆蓋。
  */
 export function applySongTags(
   tracks: Track[],
@@ -184,6 +272,7 @@ export function applySongTag(
   let genres = track.genres;
   let tagSource = track.tagSource;
   let tagUncertain: boolean | undefined;
+  const seasons = resolveSeasons(track, entry);
 
   if (entry) {
     if (!track.isLanguageManual) {
@@ -249,11 +338,12 @@ export function applySongTag(
     language === track.language &&
     genres === track.genres &&
     tagSource === track.tagSource &&
-    tagUncertain === track.tagUncertain
+    tagUncertain === track.tagUncertain &&
+    seasons === track.seasons
   ) {
     return track;
   }
-  return { ...track, language, genres, tagSource, tagUncertain };
+  return { ...track, language, genres, seasons, tagSource, tagUncertain };
 }
 
 export const TAG_SOURCE_LABELS: Record<NonNullable<Track['tagSource']>, string> = {

@@ -51,17 +51,21 @@ import {
   FolderCategoryGrid,
   GenreCategoryGrid,
   LanguageCategoryGrid,
+  SeasonCategoryGrid,
 } from './components/SmartCategoryGrid';
 import { SortableTrackList } from './components/SortableTrackList';
 import {
+  applyBatchSeason,
   applyTagFilter,
+  BatchSeasonModal,
+  BatchSeasonPatch,
   BatchTagModal,
   BatchTagPatch,
   LibraryInsights,
   TagFilter,
   TagFilterBar,
 } from './components/TagTools';
-import { applySongTags, countUntaggedTracks, loadTagPack, TagPack } from './utils/songTags';
+import { applySongTags, countUntaggedTracks, getCurrentSeason, loadTagPack, TagPack } from './utils/songTags';
 import { loadTagModel, TagModel } from './utils/tagModel';
 import { useI18n } from './utils/i18n';
 import { VersionPill } from './components/VersionPill';
@@ -77,8 +81,10 @@ import {
   ListDensity,
   NavigationTab,
   Playlist,
+  SEASON_EMOJI,
   SongGenre,
   SongLanguage,
+  SongSeason,
   SortField,
   SortOrder,
   StorageSourceType,
@@ -120,6 +126,8 @@ const HIDDEN_PLAYLIST_NAME = '隱藏播放器歌單';
 
 const localRepository = new LocalMusicRepository();
 
+const SEASON_ICONS = { spring: Flower2, summer: Sun, autumn: Leaf, winter: Snowflake };
+
 
 /** v1.20：收合工具列上顯示目前排序的精簡標籤 */
 const SORT_FIELD_SHORT_LABELS: Record<SortField, string> = {
@@ -134,7 +142,8 @@ const SORT_FIELD_SHORT_LABELS: Record<SortField, string> = {
 };
 
 export const App: React.FC = () => {
-  const { locale, toggleLocale, t, langLabel, genreLabel } = useI18n();
+  const { locale, toggleLocale, t, langLabel, genreLabel, seasonLabel } = useI18n();
+  const SeasonIcon = SEASON_ICONS[getCurrentSeason()];
   const [storageMode, setStorageMode] = useState<StorageSourceType>('local');
   const [remoteServerUrl, setRemoteServerUrl] = useState<string>(
     () => localStorage.getItem('musebox_remote_url') || ''
@@ -213,6 +222,7 @@ export const App: React.FC = () => {
   // v1.24：列表快速篩選（語言＋風格）與多選批次設定標籤
   const [tagFilter, setTagFilter] = useState<TagFilter>({});
   const [isBatchTagOpen, setIsBatchTagOpen] = useState(false);
+  const [isBatchSeasonOpen, setIsBatchSeasonOpen] = useState(false);
   const [savedPlaylists, setPlaylists] = useState<Playlist[]>([]);
   // v3：「隱藏播放器歌單」固定排第一；還沒存過之前先放一份空的，讓使用者可以直接加歌
   const playlists = useMemo<Playlist[]>(() => {
@@ -1029,6 +1039,10 @@ export const App: React.FC = () => {
         if (g === 'uncertain') return tracks.filter((t) => t.tagUncertain);
         return tracks.filter((t) => t.genres?.includes(g));
       }
+      case 'seasons': {
+        const s = activeTab.selectedSeason;
+        return s ? tracks.filter((t) => t.seasons?.includes(s)) : tracks;
+      }
       case 'playlist': {
         if (!activePlaylist) return [];
         return activePlaylist.trackIds
@@ -1143,14 +1157,17 @@ export const App: React.FC = () => {
         album: string;
         language: SongLanguage;
         genres: SongGenre[];
+        seasons: SongSeason[];
       }
     ) => {
-      // 只有使用者真的改了語言／風格才標記為手動，否則保留 AI 標籤檔的結果
+      // 只有使用者真的改了語言／風格／季節才標記為手動，否則保留 AI 標籤檔的結果
       const shown = tracks.find((t) => t.id === trackId);
       const languageChanged = !shown || shown.language !== patch.language;
       const genresChanged =
         !shown || (shown.genres || []).slice().sort().join(',') !== patch.genres.slice().sort().join(',');
-      const { genres, language, ...rest } = patch;
+      const seasonsChanged =
+        !shown || (shown.seasons || []).slice().sort().join(',') !== patch.seasons.slice().sort().join(',');
+      const { genres, language, seasons, ...rest } = patch;
       const updated = await repository.updateTrackMetadata(trackId, {
         ...rest,
         isArtistManual: true,
@@ -1158,13 +1175,14 @@ export const App: React.FC = () => {
           ? { language, isLanguageManual: true }
           : {}),
         ...(genresChanged || shown?.isGenreManual ? { genres, isGenreManual: true } : {}),
+        ...(seasonsChanged || shown?.isSeasonManual ? { seasons, isSeasonManual: true } : {}),
       });
       if (updated) {
         setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
         showToast('已更新歌曲資訊與分類標籤');
       }
     },
-    [repository, showToast]
+    [repository, showToast, tracks]
   );
 
   const handleCreateOrRenamePlaylist = useCallback(
@@ -1331,6 +1349,30 @@ export const App: React.FC = () => {
     [repository, selectedTrackIds, showToast, tracks]
   );
 
+  const handleBulkSeasonSelected = useCallback(
+    async (patch: BatchSeasonPatch) => {
+      const ids = Array.from(selectedTrackIds);
+      if (ids.length === 0) return;
+      const shownById = new Map(tracks.map((t) => [t.id, t]));
+      const updates = await Promise.all(
+        ids.map((id) =>
+          repository.updateTrackMetadata(id, {
+            seasons: applyBatchSeason(shownById.get(id)?.seasons, patch),
+            isSeasonManual: true,
+          })
+        )
+      );
+      const byId = new Map(updates.filter((t): t is Track => Boolean(t)).map((t) => [t.id, t]));
+      setTracks((prev) => prev.map((t) => byId.get(t.id) ?? t));
+      setIsSelectionMode(false);
+      setSelectedTrackIds(new Set());
+      showToast(
+        locale === 'en' ? `Updated season for ${byId.size} songs` : `已更新 ${byId.size} 首歌曲的季節`
+      );
+    },
+    [locale, repository, selectedTrackIds, showToast, tracks]
+  );
+
   const handleRemoveOrDeleteTrack = useCallback(
     async (track: Track) => {
       if (activeTab.kind === 'playlist' && activePlaylist) {
@@ -1479,6 +1521,24 @@ export const App: React.FC = () => {
             : 'AI 逐首閱讀歌名、歌手與歌詞標註：流行、古風、DJ、純音樂、遊戲配樂…',
         };
       }
+      case 'seasons': {
+        const s = activeTab.selectedSeason;
+        if (s) {
+          return {
+            title: `${SEASON_EMOJI[s]} ${seasonLabel(s)}`,
+            subtitle: isEn
+              ? `Season Category · ${baseViewTracks.length} songs`
+              : `季節智慧分類 · ${baseViewTracks.length} 首歌曲`,
+            backAction: () => setActiveTab({ kind: 'seasons' }),
+          };
+        }
+        return {
+          title: isEn ? 'Smart Categories: By Season' : '智慧分類：依季節',
+          subtitle: isEn
+            ? 'AI-tagged by title & lyrics; songs without a clear season are left out'
+            : 'AI 依歌名與歌詞標註，沒有明顯季節感的歌不列入',
+        };
+      }
       case 'insights':
         return {
           title: isEn ? 'Library Insights' : '曲庫分析',
@@ -1496,12 +1556,13 @@ export const App: React.FC = () => {
               : `自訂順序歌單 · ${baseViewTracks.length} 首歌曲（按住手把拖曳或點「⋮」調整順序）`),
         };
     }
-  }, [activePlaylist, activeTab, baseViewTracks.length, genreLabel, langLabel, locale, storageMode, tracks.length]);
+  }, [activePlaylist, activeTab, baseViewTracks.length, genreLabel, langLabel, locale, seasonLabel, storageMode, tracks.length]);
 
   const isShowingCategoryCards =
     (activeTab.kind === 'artists' && !activeTab.selectedArtist) ||
     (activeTab.kind === 'languages' && !activeTab.selectedLanguage) ||
     (activeTab.kind === 'genres' && !activeTab.selectedGenre) ||
+    (activeTab.kind === 'seasons' && !activeTab.selectedSeason) ||
     activeTab.kind === 'insights' ||
     (activeTab.kind === 'folders' && !activeTab.selectedFolder);
 
@@ -1798,6 +1859,15 @@ export const App: React.FC = () => {
 
           <button
             type="button"
+            className={`nav-item ${activeTab.kind === 'seasons' ? 'is-active' : ''}`}
+            onClick={() => switchTab({ kind: 'seasons' })}
+          >
+            <SeasonIcon size={18} />
+            <span>{t('依季節分類')}</span>
+          </button>
+
+          <button
+            type="button"
             className={`nav-item ${activeTab.kind === 'insights' ? 'is-active' : ''}`}
             onClick={() => switchTab({ kind: 'insights' })}
           >
@@ -1918,7 +1988,7 @@ export const App: React.FC = () => {
             <Search size={16} className="search-icon" />
             <input
               type="search"
-              placeholder={t('搜尋歌名、創作者、語言、風格...')}
+              placeholder={t('搜尋歌名、創作者、語言、風格、季節...')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label={t('搜尋音樂庫')}
@@ -2229,6 +2299,16 @@ export const App: React.FC = () => {
                   type="button"
                   className="btn btn-secondary btn-sm"
                   disabled={selectedTrackIds.size === 0}
+                  onClick={() => setIsBatchSeasonOpen(true)}
+                >
+                  <SeasonIcon size={14} />
+                  {t('設季節')}
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={selectedTrackIds.size === 0}
                   onClick={() => {
                     const ids = Array.from(selectedTrackIds);
                     player.enqueueTracks(ids);
@@ -2280,6 +2360,7 @@ export const App: React.FC = () => {
                 tracks={filterTracksByQuery(baseViewTracks, searchQuery)}
                 filter={tagFilter}
                 onChange={setTagFilter}
+                hideSeasons={activeTab.kind === 'seasons'}
               />
             )}
 
@@ -2520,12 +2601,22 @@ export const App: React.FC = () => {
                   }}
                 />
               </>
+            ) : activeTab.kind === 'seasons' ? (
+              <>
+                <CategoryKindSwitch value="seasons" onChange={(kind) => switchTab({ kind })} />
+                {seasonGrid}
+              </>
             ) : (
               <>
                 <CategoryKindSwitch
                   value="languages"
                   onChange={(kind) => switchTab({ kind })}
                 />
+                {/* 手機底部沒有季節鈕，從這個分類頁最上面直接進 */}
+                <section className="mobile-season-block">
+                  <h2>{t('季節')}</h2>
+                  {seasonGrid}
+                </section>
                 <LanguageCategoryGrid
                   tracks={filterTracksByQuery(tracks, searchQuery)}
                   onSelectLanguage={(lang) =>
@@ -2647,6 +2738,7 @@ export const App: React.FC = () => {
           className={`mobile-nav-btn ${
             activeTab.kind === 'languages' ||
             activeTab.kind === 'genres' ||
+            activeTab.kind === 'seasons' ||
             activeTab.kind === 'insights'
               ? 'is-active'
               : ''
@@ -2747,6 +2839,12 @@ export const App: React.FC = () => {
         onNotify={showToast}
       />
 
+      <BatchSeasonModal
+        trackCount={selectedTrackIds.size}
+        isOpen={isBatchSeasonOpen}
+        onClose={() => setIsBatchSeasonOpen(false)}
+        onApply={handleBulkSeasonSelected}
+      />
       <BatchTagModal
         isOpen={isBatchTagOpen}
         trackCount={selectedTrackIds.size}
@@ -2806,9 +2904,12 @@ export const App: React.FC = () => {
 
 /** 「語言／風格」分類切換（手機底部只有一個入口，進來後可切換） */
 const CategoryKindSwitch: React.FC<{
-  value: 'languages' | 'genres' | 'insights';
-  onChange: (kind: 'languages' | 'genres' | 'insights') => void;
-}> = ({ value, onChange }) => (
+  value: 'languages' | 'genres' | 'seasons' | 'insights';
+  onChange: (kind: 'languages' | 'genres' | 'seasons' | 'insights') => void;
+}> = ({ value, onChange }) => {
+  const { t } = useI18n();
+  const SeasonIcon = SEASON_ICONS[getCurrentSeason()];
+  return (
   <div className="category-kind-switch" role="tablist" aria-label="分類方式">
     <button
       type="button"
@@ -2817,7 +2918,7 @@ const CategoryKindSwitch: React.FC<{
       className={value === 'languages' ? 'is-active' : ''}
       onClick={() => onChange('languages')}
     >
-      <Globe size={15} /> 依語言
+      <Globe size={15} /> {t('依語言')}
     </button>
     <button
       type="button"
@@ -2826,7 +2927,16 @@ const CategoryKindSwitch: React.FC<{
       className={value === 'genres' ? 'is-active' : ''}
       onClick={() => onChange('genres')}
     >
-      <Tags size={15} /> 依風格
+      <Tags size={15} /> {t('依風格')}
+    </button>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={value === 'seasons'}
+      className={value === 'seasons' ? 'is-active' : ''}
+      onClick={() => onChange('seasons')}
+    >
+      <SeasonIcon size={15} /> {t('依季節')}
     </button>
     <button
       type="button"
@@ -2835,7 +2945,8 @@ const CategoryKindSwitch: React.FC<{
       className={value === 'insights' ? 'is-active' : ''}
       onClick={() => onChange('insights')}
     >
-      <BarChart3 size={15} /> 分析
+      <BarChart3 size={15} /> {t('分析')}
     </button>
   </div>
-);
+  );
+};

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { GENRE_LABELS, LANGUAGE_LABELS, SongGenre, SongLanguage } from '../types/music';
+import { GENRE_LABELS, LANGUAGE_LABELS, SEASON_LABELS, SongGenre, SongLanguage, SongSeason } from '../types/music';
 
 export type UiLocale = 'zh' | 'en';
 
@@ -31,6 +31,12 @@ const EN_DICT: Record<string, string> = {
   '依創作者分類': 'Artists',
   '依語言分類': 'Languages',
   '依風格分類': 'Genres',
+  '依季節分類': 'Seasons',
+  '依語言': 'Language',
+  '依風格': 'Genre',
+  '依季節': 'By Season',
+  '季節': 'Seasons',
+  '當季推薦': 'This Season',
   '曲庫分析': 'Library Insights',
   '依資料夾瀏覽': 'Folders',
   '自訂順序歌單': 'Custom Playlists',
@@ -44,7 +50,7 @@ const EN_DICT: Record<string, string> = {
   '櫻花柔粉': 'Sakura Pink',
 
   // Top Bar & Mobile Strip
-  '搜尋歌名、創作者、語言、風格...': 'Search title, artist, language, genre...',
+  '搜尋歌名、創作者、語言、風格、季節...': 'Search title, artist, language, genre, season...',
   '搜尋音樂庫': 'Search library',
   '匯入音樂': 'Import',
   '綁定資料夾': 'Link Folder',
@@ -78,6 +84,7 @@ const EN_DICT: Record<string, string> = {
   '加入歌單': 'Add to Playlist',
   '批次最愛': 'Favorite',
   '設定風格': 'Set Genre',
+  '設季節': 'Set Season',
   '加入待播': 'Add to Queue',
   '結束多選模式': 'Exit Multi-Select',
   '排序與顯示': 'Sort & Display',
@@ -263,6 +270,13 @@ const EN_GENRE_LABELS: Record<SongGenre, string> = {
   rec: 'Voice Memo',
 };
 
+const EN_SEASON_LABELS: Record<SongSeason, string> = {
+  spring: 'Spring',
+  summer: 'Summer',
+  autumn: 'Autumn',
+  winter: 'Winter',
+};
+
 interface I18nContextValue {
   locale: UiLocale;
   setLocale: (next: UiLocale) => void;
@@ -270,6 +284,7 @@ interface I18nContextValue {
   t: (zhText: string) => string;
   langLabel: (lang: SongLanguage) => string;
   genreLabel: (genre: SongGenre) => string;
+  seasonLabel: (season: SongSeason) => string;
 }
 
 const I18nContext = createContext<I18nContextValue>({
@@ -279,6 +294,7 @@ const I18nContext = createContext<I18nContextValue>({
   t: (s) => s,
   langLabel: (l) => LANGUAGE_LABELS[l] ?? l,
   genreLabel: (g) => GENRE_LABELS[g] ?? g,
+  seasonLabel: (s) => SEASON_LABELS[s] ?? s,
 });
 
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -327,9 +343,14 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [locale]
   );
 
+  const seasonLabel = useCallback(
+    (season: SongSeason) => (locale === 'en' ? EN_SEASON_LABELS[season] : SEASON_LABELS[season]) ?? season,
+    [locale]
+  );
+
   const value = useMemo(
-    () => ({ locale, setLocale, toggleLocale, t, langLabel, genreLabel }),
-    [locale, setLocale, toggleLocale, t, langLabel, genreLabel]
+    () => ({ locale, setLocale, toggleLocale, t, langLabel, genreLabel, seasonLabel }),
+    [locale, setLocale, toggleLocale, t, langLabel, genreLabel, seasonLabel]
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

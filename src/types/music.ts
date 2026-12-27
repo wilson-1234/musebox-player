@@ -113,6 +113,25 @@ export const GENRE_ORDER: SongGenre[] = [
   'rec',
 ];
 
+/** 歌曲季節標籤（一首歌通常為 0～1 個，少數跨季歌曲可有多個） */
+export type SongSeason = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export const SEASON_LABELS: Record<SongSeason, string> = {
+  spring: '春天',
+  summer: '夏天',
+  autumn: '秋天',
+  winter: '冬天',
+};
+
+export const SEASON_EMOJI: Record<SongSeason, string> = {
+  spring: '🌸',
+  summer: '☀️',
+  autumn: '🍁',
+  winter: '❄️',
+};
+
+export const SEASON_ORDER: SongSeason[] = ['spring', 'summer', 'autumn', 'winter'];
+
 /** 標籤來源：ai = 內建 AI 標籤檔、rule = 規則推測、manual = 使用者手動 */
 export type TagSource = 'ai' | 'rule' | 'manual';
 
@@ -144,6 +163,10 @@ export interface Track {
   /** 歌曲風格標籤（可多個） */
   genres?: SongGenre[];
   isGenreManual?: boolean;
+  /** 季節標籤（沒有季節感則為空陣列或 undefined） */
+  seasons?: SongSeason[];
+  /** 是否由使用者手動設定季節（true 時永遠不被 AI 標籤檔或規則覆蓋） */
+  isSeasonManual?: boolean;
   /** 語言／風格標籤來源（顯示用，不一定寫入資料庫） */
   tagSource?: TagSource;
   /** AI 也不確定的歌曲（檔名資訊不足），風格僅供參考 */
@@ -193,5 +216,6 @@ export type NavigationTab =
   | { kind: 'artists'; selectedArtist?: string }
   | { kind: 'languages'; selectedLanguage?: SongLanguage }
   | { kind: 'genres'; selectedGenre?: SongGenre | 'uncertain' }
+  | { kind: 'seasons'; selectedSeason?: SongSeason }
   | { kind: 'insights' }
   | { kind: 'playlist'; playlistId: string };

@@ -21,6 +21,8 @@ export type TrackEditablePatch = Partial<
     | 'isLanguageManual'
     | 'genres'
     | 'isGenreManual'
+    | 'seasons'
+    | 'isSeasonManual'
   >
 >;
 
