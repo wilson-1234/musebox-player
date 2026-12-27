@@ -4362,7 +4362,7 @@ dialog::backdrop {
 }
 
 .category-grid--season {
-  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
 }
 .category-card--season,
 .category-card--season:hover {
