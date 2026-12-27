@@ -13,10 +13,12 @@ import {
   Edit3,
   Files,
   Flame,
+  Flower2,
   Folder,
   FolderOpen,
   Globe,
   Heart,
+  Leaf,
   ListEnd,
   ListMusic,
   ListPlus,
@@ -28,7 +30,9 @@ import {
   Settings,
   Shuffle,
   SlidersHorizontal,
+  Snowflake,
   Sparkles,
+  Sun,
   Tags,
   Trash2,
   User,
@@ -1558,6 +1562,18 @@ export const App: React.FC = () => {
     }
   }, [activePlaylist, activeTab, baseViewTracks.length, genreLabel, langLabel, locale, seasonLabel, storageMode, tracks.length]);
 
+  const seasonGrid = (
+    <SeasonCategoryGrid
+      tracks={filterTracksByQuery(tracks, searchQuery)}
+      onSelectSeason={(season) => setActiveTab({ kind: 'seasons', selectedSeason: season })}
+      onPlaySeasonAll={(_season, trackIds) => {
+        if (trackIds.length > 0) {
+          player.playTrackFromList(trackIds[0], trackIds);
+        }
+      }}
+    />
+  );
+
   const isShowingCategoryCards =
     (activeTab.kind === 'artists' && !activeTab.selectedArtist) ||
     (activeTab.kind === 'languages' && !activeTab.selectedLanguage) ||
@@ -2910,43 +2926,43 @@ const CategoryKindSwitch: React.FC<{
   const { t } = useI18n();
   const SeasonIcon = SEASON_ICONS[getCurrentSeason()];
   return (
-  <div className="category-kind-switch" role="tablist" aria-label="分類方式">
-    <button
-      type="button"
-      role="tab"
-      aria-selected={value === 'languages'}
-      className={value === 'languages' ? 'is-active' : ''}
-      onClick={() => onChange('languages')}
-    >
-      <Globe size={15} /> {t('依語言')}
-    </button>
-    <button
-      type="button"
-      role="tab"
-      aria-selected={value === 'genres'}
-      className={value === 'genres' ? 'is-active' : ''}
-      onClick={() => onChange('genres')}
-    >
-      <Tags size={15} /> {t('依風格')}
-    </button>
-    <button
-      type="button"
-      role="tab"
-      aria-selected={value === 'seasons'}
-      className={value === 'seasons' ? 'is-active' : ''}
-      onClick={() => onChange('seasons')}
-    >
-      <SeasonIcon size={15} /> {t('依季節')}
-    </button>
-    <button
-      type="button"
-      role="tab"
-      aria-selected={value === 'insights'}
-      className={value === 'insights' ? 'is-active' : ''}
-      onClick={() => onChange('insights')}
-    >
-      <BarChart3 size={15} /> {t('分析')}
-    </button>
-  </div>
+    <div className="category-kind-switch" role="tablist" aria-label="分類方式">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={value === 'languages'}
+        className={value === 'languages' ? 'is-active' : ''}
+        onClick={() => onChange('languages')}
+      >
+        <Globe size={15} /> {t('依語言')}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={value === 'genres'}
+        className={value === 'genres' ? 'is-active' : ''}
+        onClick={() => onChange('genres')}
+      >
+        <Tags size={15} /> {t('依風格')}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={value === 'seasons'}
+        className={value === 'seasons' ? 'is-active' : ''}
+        onClick={() => onChange('seasons')}
+      >
+        <SeasonIcon size={15} /> {t('依季節')}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={value === 'insights'}
+        className={value === 'insights' ? 'is-active' : ''}
+        onClick={() => onChange('insights')}
+      >
+        <BarChart3 size={15} /> {t('分析')}
+      </button>
+    </div>
   );
 };

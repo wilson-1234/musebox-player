@@ -4342,3 +4342,96 @@ dialog::backdrop {
     transition: none;
   }
 }
+
+/* ===================== v3.3 季節分類 ===================== */
+.season-spring { background: rgba(236, 72, 153, 0.12); color: #be185d; }
+.season-summer { background: rgba(245, 158, 11, 0.16); color: #92400e; }
+.season-autumn { background: rgba(234, 88, 12, 0.13); color: #9a3412; }
+.season-winter { background: rgba(14, 165, 233, 0.13); color: #075985; }
+
+.season-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex-shrink: 0;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.category-grid--season {
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+}
+.category-card--season,
+.category-card--season:hover {
+  background-color: var(--bg-surface);
+}
+.category-card--season.season-spring { background-image: linear-gradient(rgba(236, 72, 153, 0.1), rgba(236, 72, 153, 0.1)); }
+.category-card--season.season-summer { background-image: linear-gradient(rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.12)); }
+.category-card--season.season-autumn { background-image: linear-gradient(rgba(234, 88, 12, 0.1), rgba(234, 88, 12, 0.1)); }
+.category-card--season.season-winter { background-image: linear-gradient(rgba(14, 165, 233, 0.1), rgba(14, 165, 233, 0.1)); }
+.category-card--season.is-current {
+  border: 2px solid currentColor;
+}
+.category-card--season .category-play-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.season-card-emoji {
+  font-size: 2rem;
+  line-height: 1;
+}
+.season-now-badge {
+  display: inline-block;
+  margin-block-start: 0.5rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.mobile-season-block {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .mobile-season-block {
+    display: block;
+    margin-block-end: 1.1rem;
+  }
+  .mobile-season-block h2 {
+    margin: 0 0 0.5rem;
+    font-size: 0.95rem;
+  }
+  .category-grid--season {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+  .category-grid--season .category-card {
+    padding: 0.75rem;
+  }
+}
+
+@media (max-width: 640px) {
+  /* 手機清單只留圖示，和風格標籤一致；完整名稱在「⋮」選單 */
+  .season-badge {
+    padding: 0.1rem 0.32rem;
+  }
+  .season-badge-text {
+    display: none;
+  }
+  /* 四個分類切換鈕在 360px 寬也要放得下 */
+  .category-kind-switch {
+    gap: 0.1rem;
+  }
+  .category-kind-switch button {
+    min-inline-size: 0;
+    gap: 0.2rem;
+    padding-inline: 0.25rem;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+}
