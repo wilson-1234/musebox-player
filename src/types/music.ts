@@ -16,7 +16,7 @@ export const LANGUAGE_LABELS: Record<SongLanguage, string> = {
   ja: '日語',
   ko: '韓語',
   en: '英語',
-  instrumental: '無人聲',
+  instrumental: '純音樂',
   other: '其他語言',
   unknown: '未知',
 };
