@@ -99,6 +99,7 @@ import {
 import {
   pickAudioHandlesFast,
   scanDirectoryHandlesFast,
+  scanExistingDirectoryHandleFast,
   supportsNativeDirectoryPicker,
   supportsNativeFilePicker,
 } from './utils/audioParser';
@@ -286,6 +287,8 @@ export const App: React.FC = () => {
   /** v1.16：Android 滑掉 App 後資料夾權限被清空時顯示「一鍵恢復音樂庫存取」橫幅 */
   const [needsRootPermission, setNeedsRootPermission] = useState(false);
   const [isRestoringAccess, setIsRestoringAccess] = useState(false);
+  /** v3.3.3：目前綁定的本機音樂資料夾名稱（存在時頂部按鈕直接一鍵重掃，不再開檔案總管） */
+  const [boundFolderName, setBoundFolderName] = useState<string | null>(null);
   /** 重啟還原時因權限不足而暫停在播放列上的曲目，授權後自動續播 */
   const restoreWaitingPermissionRef = useRef(false);
 
@@ -341,12 +344,14 @@ export const App: React.FC = () => {
 
   const reloadData = useCallback(async (repoToUse: IMusicRepository = repository) => {
     await repoToUse.init();
-    const [loadedTracks, loadedPlaylists] = await Promise.all([
+    const [loadedTracks, loadedPlaylists, savedDir] = await Promise.all([
       repoToUse.getAllTracks(),
       repoToUse.getAllPlaylists(),
+      repoToUse.getSavedRootDirHandle ? repoToUse.getSavedRootDirHandle() : Promise.resolve(null),
     ]);
     setTracks(loadedTracks);
     setPlaylists(loadedPlaylists);
+    setBoundFolderName(savedDir?.name ?? null);
     setIsLoading(false);
   }, [repository]);
 
@@ -934,6 +939,89 @@ export const App: React.FC = () => {
       setImportProgress(null);
     }
   }, [announceImportSummary, reloadData, repository, runSidecarLyricsScan, showToast, triggerRealFileDateSync]);
+
+  // v3.3.3：直接從已綁定的資料夾重新掃描匯入，不需再開啟檔案總管（若尚未綁定則自動改走初次綁定）
+  const handleRefreshBoundFolder = useCallback(async () => {
+    if (!repository.importFastHandles || importProgress) return;
+    const savedHandle = repository.getSavedRootDirHandle
+      ? await repository.getSavedRootDirHandle()
+      : null;
+
+    if (!savedHandle) {
+      await handlePickNativeDirectory();
+      return;
+    }
+
+    try {
+      const granted = repository.ensureRootPermission
+        ? await repository.ensureRootPermission()
+        : true;
+      if (!granted) {
+        showToast('需要允許讀取已綁定的音樂資料夾才能重新整理，請再點一次並按允許');
+        return;
+      }
+      setNeedsRootPermission(false);
+
+      setImportProgress({
+        done: 0,
+        total: 1,
+        stageLabel: `正在重新整理「${savedHandle.name}」...`,
+      });
+
+      const scanResult = await scanExistingDirectoryHandleFast(savedHandle, (found) => {
+        setImportProgress({
+          done: 0,
+          total: Math.max(1, found),
+          stageLabel: `正在重新整理「${savedHandle.name}」：已掃描 ${found} 首...`,
+        });
+      });
+
+      if (scanResult.entries.length === 0) {
+        setImportProgress(null);
+        showToast(`資料夾「${savedHandle.name}」內沒有找到支援的音樂檔案`);
+        return;
+      }
+
+      setImportProgress({
+        done: 0,
+        total: scanResult.entries.length,
+        stageLabel: '正在比對新歌與更新曲庫索引',
+      });
+
+      const res = await repository.importFastHandles(
+        scanResult.entries,
+        scanResult.rootDirHandle,
+        (done, total) => {
+          setImportProgress({
+            done,
+            total,
+            stageLabel: '正在比對新歌與更新曲庫索引',
+          });
+        }
+      );
+
+      await reloadData();
+      announceImportSummary(res);
+      void triggerRealFileDateSync(false);
+      void runSidecarLyricsScan(5000);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+      showToast('找不到原綁定資料夾或權限已失效，請透過「匯入音樂」重新選擇資料夾');
+    } finally {
+      setImportProgress(null);
+    }
+  }, [
+    announceImportSummary,
+    handlePickNativeDirectory,
+    importProgress,
+    reloadData,
+    repository,
+    runSidecarLyricsScan,
+    showToast,
+    triggerRealFileDateSync,
+  ]);
 
   const handlePickNativeFiles = useCallback(async () => {
     if (!supportsNativeFilePicker() || !repository.importFastHandles) return;
@@ -2027,11 +2115,22 @@ export const App: React.FC = () => {
                   <button
                     type="button"
                     className="btn btn-secondary desktop-only"
-                    onClick={() => void handlePickNativeDirectory()}
-                    title={t('千首歌曲 1 秒免複製匯入')}
+                    onClick={() => void handleRefreshBoundFolder()}
+                    disabled={Boolean(importProgress)}
+                    title={
+                      boundFolderName
+                        ? locale === 'en'
+                          ? `Rescan bound folder "${boundFolderName}" directly`
+                          : `直接重新掃描已綁定資料夾「${boundFolderName}」（免開檔案總管；若要更換資料夾請點左側「匯入音樂」）`
+                        : t('千首歌曲 1 秒免複製匯入')
+                    }
                   >
-                    <FolderOpen size={17} />
-                    <span>{t('綁定資料夾')}</span>
+                    {boundFolderName ? (
+                      <RefreshCw size={17} className={importProgress ? 'spin-icon' : undefined} />
+                    ) : (
+                      <FolderOpen size={17} />
+                    )}
+                    <span>{boundFolderName ? t('重新整理曲庫') : t('綁定資料夾')}</span>
                   </button>
                 )}
               </>

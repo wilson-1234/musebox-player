@@ -163,22 +163,13 @@ export function supportsNativeFilePicker(): boolean {
 }
 
 /**
- * 極速資料夾掃描器（同時適用於 Windows 與新版 Android Chrome）：
- * 掃描時「絕不呼叫 getFile() 或讀取音檔內容」，僅讀取目錄項目名稱，
- * 即使資料夾內有 1,800+ 首歌曲（17GB+）也能在 1～2 秒內完成完整目錄掃描！
+ * 直接掃描已取得的資料夾控制代碼（免再彈出系統檔案總管視窗），
+ * 僅讀取目錄項目名稱，1,800+ 首歌曲亦可在 1～2 秒內完成。
  */
-export async function scanDirectoryHandlesFast(
+export async function scanExistingDirectoryHandleFast(
+  rootDirHandle: FileSystemDirectoryHandle,
   onScanCount?: (foundCount: number) => void
-): Promise<DirectoryScanResult | null> {
-  const win = window as Window & {
-    showDirectoryPicker?: (options?: { mode?: 'read' }) => Promise<FileSystemDirectoryHandle>;
-  };
-
-  if (typeof win.showDirectoryPicker !== 'function') {
-    return null;
-  }
-
-  const rootDirHandle = await win.showDirectoryPicker({ mode: 'read' });
+): Promise<DirectoryScanResult> {
   const entries: FastHandleEntry[] = [];
 
   const walkDir = async (
@@ -220,6 +211,26 @@ export async function scanDirectoryHandlesFast(
   await walkDir(rootDirHandle, '');
   onScanCount?.(entries.length);
   return { rootDirHandle, entries };
+}
+
+/**
+ * 極速資料夾掃描器（同時適用於 Windows 與新版 Android Chrome）：
+ * 掃描時「絕不呼叫 getFile() 或讀取音檔內容」，僅讀取目錄項目名稱，
+ * 即使資料夾內有 1,800+ 首歌曲（17GB+）也能在 1～2 秒內完成完整目錄掃描！
+ */
+export async function scanDirectoryHandlesFast(
+  onScanCount?: (foundCount: number) => void
+): Promise<DirectoryScanResult | null> {
+  const win = window as Window & {
+    showDirectoryPicker?: (options?: { mode?: 'read' }) => Promise<FileSystemDirectoryHandle>;
+  };
+
+  if (typeof win.showDirectoryPicker !== 'function') {
+    return null;
+  }
+
+  const rootDirHandle = await win.showDirectoryPicker({ mode: 'read' });
+  return scanExistingDirectoryHandleFast(rootDirHandle, onScanCount);
 }
 
 /**

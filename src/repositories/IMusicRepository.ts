@@ -106,6 +106,9 @@ export interface IMusicRepository {
     requestPermissionIfNeeded?: boolean
   ): Promise<{ syncedCount: number; needsPermission: boolean }>;
 
+  /** 取得已儲存在本機的根音樂資料夾控制代碼（供直接重新掃描，不必重開檔案總管） */
+  getSavedRootDirHandle?(): Promise<FileSystemDirectoryHandle | null>;
+
   /** 查詢已保存音樂資料夾的讀取權限狀態（'none' 表示未保存資料夾或瀏覽器不支援） */
   getRootPermissionState?(): Promise<'none' | 'granted' | 'prompt'>;
 

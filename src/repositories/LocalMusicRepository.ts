@@ -1190,6 +1190,15 @@ export class LocalMusicRepository implements IMusicRepository {
       | undefined;
   }
 
+  /** v3.3.3：取得已保存的根音樂資料夾控制代碼，供「重新整理曲庫」免進檔案總管直接重掃 */
+  async getSavedRootDirHandle(): Promise<FileSystemDirectoryHandle | null> {
+    try {
+      return (await this.getRootDirHandle()) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   /** 【v1.16】Android 滑掉 App 後資料夾權限會被清空：啟動時查詢，供介面顯示「一鍵恢復」橫幅 */
   async getRootPermissionState(): Promise<'none' | 'granted' | 'prompt'> {
     try {

@@ -54,6 +54,7 @@ const EN_DICT: Record<string, string> = {
   '搜尋音樂庫': 'Search library',
   '匯入音樂': 'Import',
   '綁定資料夾': 'Link Folder',
+  '重新整理曲庫': 'Refresh Library',
   '千首歌曲 1 秒免複製匯入': 'Zero-copy instant folder indexing',
   '主題與系統設定': 'Themes & Settings',
   '最愛': 'Favorites',

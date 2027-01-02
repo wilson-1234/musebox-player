@@ -4460,3 +4460,13 @@ dialog::backdrop {
     white-space: nowrap;
   }
 }
+
+@keyframes echoSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-icon {
+  animation: echoSpin 0.9s linear infinite;
+}
