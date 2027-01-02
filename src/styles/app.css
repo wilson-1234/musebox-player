@@ -160,6 +160,14 @@ select {
   z-index: 20;
 }
 
+.player-bar.is-clickable {
+  cursor: pointer;
+}
+
+.player-bar.is-clickable .player-timeline {
+  cursor: default;
+}
+
 .mobile-only {
   display: none !important;
 }

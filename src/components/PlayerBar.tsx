@@ -217,6 +217,28 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     gestureAxisRef.current = 'none';
   };
 
+  const barPointerDownInteractiveRef = useRef(false);
+
+  const isInteractiveBarTarget = (target: EventTarget | null) => {
+    if (!(target instanceof HTMLElement)) return false;
+    return Boolean(
+      target.closest('button, input, a, select, textarea, [role="button"], .player-timeline')
+    );
+  };
+
+  const handlePlayerBarPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    barPointerDownInteractiveRef.current = isInteractiveBarTarget(e.target);
+  };
+
+  const handlePlayerBarClick = (e: React.MouseEvent<HTMLElement>) => {
+    const startedOnInteractive = barPointerDownInteractiveRef.current;
+    barPointerDownInteractiveRef.current = false;
+    if (!currentTrack || startedOnInteractive || isInteractiveBarTarget(e.target)) {
+      return;
+    }
+    setIsMobileExpanded(true);
+  };
+
   const hasActiveAudioFx =
     eqEnabled || playbackRate !== 1.0 || abLoop.a !== null || sleepTimerMode !== 'off';
 
@@ -226,7 +248,12 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
   return (
     <>
-      <footer className="player-bar" aria-label="音樂播放控制列">
+      <footer
+        className={`player-bar${currentTrack ? ' is-clickable' : ''}`}
+        aria-label="音樂播放控制列"
+        onPointerDown={handlePlayerBarPointerDown}
+        onClick={handlePlayerBarClick}
+      >
         {/* 頂部細進度條（在行動版迷你播放列提供即時視覺回饋） */}
         <div
           className="player-mini-progress"
@@ -234,7 +261,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         />
 
         <div className="player-bar-inner">
-          {/* 左側：封面與曲目資訊（行動版點擊可展開全畫面大播放器） */}
+          {/* 左側：封面與曲目資訊（點擊迷你播放器任意空白處或封面皆可展開全畫面大播放器） */}
           <div className="player-track-info">
             <button
               type="button"
@@ -246,14 +273,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               <TrackCover track={currentTrack} size="md" isPlaying={isPlaying} />
             </button>
 
-            <div
-              className="player-meta"
-              onClick={() => {
-                if (currentTrack && window.matchMedia('(max-width: 860px)').matches) {
-                  setIsMobileExpanded(true);
-                }
-              }}
-            >
+            <div className="player-meta">
               {currentTrack ? (
                 <>
                   <div className="player-title-row">
