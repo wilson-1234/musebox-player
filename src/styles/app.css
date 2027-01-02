@@ -162,10 +162,27 @@ select {
 
 .player-bar.is-clickable {
   cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .player-bar.is-clickable .player-timeline {
   cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .player-bar.is-clickable:hover:not(:has(button:hover, input:hover, .player-timeline:hover)) {
+    background: color-mix(in srgb, var(--bg-bar) 94%, var(--text-primary) 6%);
+    box-shadow: 0 -8px 26px rgba(15, 23, 42, 0.1);
+    transform: translateY(-1px);
+  }
+
+  .player-bar.is-clickable:active:not(:has(button:active, input:active, .player-timeline:active)) {
+    transform: translateY(0);
+    box-shadow: 0 -3px 14px rgba(15, 23, 42, 0.08);
+  }
 }
 
 .mobile-only {
